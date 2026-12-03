@@ -507,6 +507,7 @@ export interface ComplianceAmis {
     errors: number;
     warnings: number;
     latestExport: { id: string; fileName: string | null; generatedAt: string; status: string } | null;
+    signOff: { state: "none" | "current" | "stale"; signedAt: string | null };
   }[];
   issues: TlrValidationIssue[];
   history: { year: number | null; workbooks: number }[];
@@ -711,6 +712,17 @@ export interface IlrDetail {
     activeSubCdes: string[];
     form8874aMissing: number;
   };
+}
+
+export interface TlrSignOffStatus {
+  year: number;
+  state: "none" | "current" | "stale";
+  cellCount: number;
+  blockers: string[];
+  warnings: number;
+  canSignOff: boolean;
+  latest: { id: string; signedAt: string; signedBy: string | null; note: string | null; cellCount: number } | null;
+  history: { id: string; signedAt: string; signedBy: string | null; note: string | null; withdrawnAt: string | null; withdrawnBy: string | null }[];
 }
 
 export interface PortfolioSummary {
@@ -1097,6 +1109,11 @@ export const api = {
     method: "PUT",
     body: JSON.stringify({ year, values }),
   }),
+  getTlrSignOff: (dealId: string, year: number) => request<TlrSignOffStatus>(`/deals/${dealId}/tlr/signoff/${year}`),
+  signOffTlr: (dealId: string, year: number, note: string | null) =>
+    request<{ id: string; signedAt: string }>(`/deals/${dealId}/tlr/signoff/${year}`, { method: "POST", body: JSON.stringify({ note }) }),
+  withdrawTlrSignOff: (dealId: string, year: number) =>
+    request<{ ok: true }>(`/deals/${dealId}/tlr/signoff/${year}`, { method: "DELETE" }),
   listTlrExports: (dealId: string) => request<ExportBatchRow[]>(`/deals/${dealId}/tlr/exports`),
   generateTlrExport: (dealId: string, year: number) =>
     request<ExportBatchRow & { sheetRows: Record<string, number>; cells: number }>(

@@ -53,6 +53,8 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
   const warnings = data.issues.filter((i) => i.level === "warning");
   const started = data.deals.filter((d) => d.valuesEntered > 0).length;
   const exported = data.deals.filter((d) => d.latestExport).length;
+  const signedOff = data.deals.filter((d) => d.signOff.state === "current").length;
+  const staleSignOffs = data.deals.filter((d) => d.signOff.state === "stale").length;
   const total = data.deals.length;
   const families = (Object.keys(FAMILY_LABEL) as TlrValidationIssue["family"][]).map((f) => ({
     family: f,
@@ -62,7 +64,11 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
   const steps = [
     { label: "Collect", detail: `${started} of ${total} projects have TLR data`, state: started === 0 ? "todo" : started === total ? "done" : "active" },
     { label: "Validate", detail: errors.length ? `${errors.length} ${errors.length === 1 ? "error" : "errors"} to clear` : started ? "No errors" : "Nothing to check yet", state: errors.length ? "blocked" : started ? "done" : "todo" },
-    { label: "Sign off", detail: "Not built yet — compliance officer approval", state: "unbuilt" },
+    {
+      label: "Sign off",
+      detail: `${signedOff} of ${started} signed off${staleSignOffs ? ` · ${staleSignOffs} changed since sign-off` : ""}`,
+      state: started === 0 ? "todo" : staleSignOffs ? "blocked" : signedOff === started ? "done" : "active",
+    },
     { label: "Export", detail: `${exported} of ${total} workbooks generated`, state: exported === 0 ? "todo" : exported === total ? "done" : "active" },
     { label: "Upload to AMIS", detail: "Done by the CDE in AMIS", state: "manual" },
     { label: "Record AMIS IDs", detail: "Not built yet — saves IDs for next year", state: "unbuilt" },
@@ -183,7 +189,7 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Project</th><th className="ta-right">Values entered</th><th>Status</th><th>Latest workbook</th><th></th></tr>
+                  <tr><th>Project</th><th className="ta-right">Values entered</th><th>Status</th><th>Sign-off</th><th>Latest workbook</th><th></th></tr>
                 </thead>
                 <tbody>
                   {data.deals.map((d) => (
@@ -197,6 +203,15 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
                           <span className="badge badge-neutral">Not started</span>
                         ) : (
                           <span className="badge badge-success">Ready</span>
+                        )}
+                      </td>
+                      <td className="text-sm">
+                        {d.signOff.state === "current" ? (
+                          <span className="badge badge-success">Signed off {fmtDate(d.signOff.signedAt)}</span>
+                        ) : d.signOff.state === "stale" ? (
+                          <span className="badge badge-warning">Changed since sign-off</span>
+                        ) : (
+                          <span className="muted">{d.valuesEntered ? "Not yet" : "—"}</span>
                         )}
                       </td>
                       <td className="text-sm">{d.latestExport ? fmtDate(d.latestExport.generatedAt) : <span className="muted">None yet</span>}</td>

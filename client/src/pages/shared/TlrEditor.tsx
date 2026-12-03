@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useBlocker, useLocation, useParams } from "react-router-dom";
+import TlrSignOff from "./TlrSignOff";
 import {
   api,
   type Deal,
@@ -469,6 +470,7 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
             </>
           )}
 
+          <TlrSignOff dealId={dealId!} year={year} refreshKey={baseline} />
           <TlrExports dealId={dealId!} year={year} onError={setError} />
         </>
       )}
@@ -518,8 +520,8 @@ function TlrExports({ dealId, year, onError }: { dealId: string; year: number; o
     <div className="card">
       <h2>AMIS upload file</h2>
       <p className="text-sm muted mt-0">
-        Builds the four-sheet TLR workbook for {year}. This produces the file you upload — it does not certify or
-        submit anything to AMIS.
+        Builds the four-sheet TLR workbook for {year} from the signed-off data. This produces the file you upload — it
+        does not certify or submit anything to AMIS.
       </p>
 
       {blockers.length > 0 && (

@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import type { RequirementInstanceStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { validateTlr } from "../lib/tlrValidation";
+import { signOffStatus } from "../lib/tlrSignOff";
 import { PROJECT_NUMBER_FIELD } from "../lib/tlrScope";
 import { creditSchedule, reinvestmentWindow, testDates } from "../lib/allocationMetrics";
 import { obligationOccurrences } from "./cdeObligations";
@@ -453,6 +454,15 @@ complianceRouter.get("/amis", async (req, res) => {
   const latestExport = new Map<string, (typeof exports)[number]>();
   for (const e of exports) if (e.dealId && !latestExport.has(e.dealId)) latestExport.set(e.dealId, e);
   const nameOf = new Map(deals.map((d) => [d.id, d.projectName ?? d.legalName]));
+  // Sign-off state only for deals with data; each check rebuilds that deal's workbook in memory.
+  const signOffs = new Map(
+    await Promise.all(
+      deals.filter((d) => (countOf.get(d.id) ?? 0) > 0).map(async (d) => {
+        const s = await signOffStatus(d.id, year);
+        return [d.id, { state: s.state, signedAt: s.latest?.signedAt ?? null }] as const;
+      })
+    )
+  );
 
   res.json({
     year,
@@ -463,6 +473,7 @@ complianceRouter.get("/amis", async (req, res) => {
       errors: issues.filter((i) => i.dealId === d.id && i.level === "error").length,
       warnings: issues.filter((i) => i.dealId === d.id && i.level === "warning").length,
       latestExport: latestExport.get(d.id) ?? null,
+      signOff: signOffs.get(d.id) ?? { state: "none", signedAt: null },
     })),
     issues: issues.map((i) => ({ ...i, dealName: nameOf.get(i.dealId) })),
     history: priorExports

@@ -6,6 +6,7 @@ import { recordAuditEvent } from "../lib/audit";
 import { requireDealAccess, requireRoleOnDealOrg } from "../middleware/auth";
 import { EDITABLE_TLR_OBJECTS, EDITABLE_FIELD_BY_CODE, columnForDataType, PROJECT_NUMBER_FIELD } from "../lib/tlrScope";
 import { buildTlrExport } from "../lib/tlrExport";
+import { SIGN_OFF_ROLES, signOffStatus } from "../lib/tlrSignOff";
 import { TLR_MAPPING_NAME, TLR_MAPPING_VERSION } from "../lib/tlrFieldCatalog";
 import { storage, EVIDENCE_BUCKET } from "../lib/storage";
 
@@ -285,6 +286,18 @@ tlrRouter.post("/exports/:year", requireRoleOnDealOrg(...WRITE_ROLES), async (re
   if (built.blockers.length > 0) {
     return res.status(422).json({ error: "Export blocked", blockers: built.blockers });
   }
+  // The workbook is only generated from data a compliance officer has approved as it stands.
+  const signOff = await signOffStatus(dealId, year, built);
+  if (signOff.state !== "current") {
+    return res.status(422).json({
+      error: "Export blocked",
+      blockers: [
+        signOff.state === "none"
+          ? `The ${year} TLR hasn't been signed off. A compliance officer signs off before the workbook is generated.`
+          : `The ${year} TLR has changed since it was signed off on ${signOff.latest!.signedAt.toISOString().slice(0, 10)}. It needs signing off again.`,
+      ],
+    });
+  }
 
   const mappingVersion = await prisma.amisMappingVersion.findFirst({
     where: { mappingName: TLR_MAPPING_NAME, versionCode: TLR_MAPPING_VERSION, transport: "manual_review_xlsx" },
@@ -318,6 +331,7 @@ tlrRouter.post("/exports/:year", requireRoleOnDealOrg(...WRITE_ROLES), async (re
         fileChecksum: checksum,
         validationResults: [],
         generatedById: req.user!.id,
+        tlrSignOffId: signOff.latest!.id,
       },
     });
 
@@ -344,6 +358,80 @@ tlrRouter.post("/exports/:year", requireRoleOnDealOrg(...WRITE_ROLES), async (re
   });
 
   res.status(201).json({ ...batch, sheetRows: built.sheetRows, cells: built.cells.length });
+});
+
+const userName = async (id: string | null | undefined) => {
+  if (!id) return null;
+  const u = await prisma.user.findUnique({ where: { id }, select: { firstName: true, lastName: true, email: true } });
+  const name = [u?.firstName, u?.lastName].filter(Boolean).join(" ");
+  return name || u?.email || null;
+};
+
+/** Sign-off state for a year: whether one is in force, whether the data still matches it, and what blocks one. */
+tlrRouter.get("/signoff/:year", requireDealAccess, async (req, res) => {
+  const parsedYear = yearSchema.safeParse(req.params.year);
+  if (!parsedYear.success) return res.status(400).json({ error: "Invalid year" });
+  const s = await signOffStatus(req.params.dealId, parsedYear.data);
+  const history = await prisma.tlrSignOff.findMany({
+    where: { dealId: req.params.dealId, reportingYear: parsedYear.data },
+    orderBy: { signedAt: "desc" },
+    take: 10,
+  });
+  res.json({
+    year: parsedYear.data,
+    state: s.state,
+    cellCount: s.cellCount,
+    blockers: s.blockers,
+    warnings: s.warnings,
+    canSignOff: req.user!.memberships.some((m) => SIGN_OFF_ROLES.includes(m.roleCode)),
+    latest: s.latest
+      ? { id: s.latest.id, signedAt: s.latest.signedAt, signedBy: await userName(s.latest.signedById), note: s.latest.note, cellCount: s.latest.cellCount }
+      : null,
+    history: await Promise.all(
+      history.map(async (h) => ({
+        id: h.id,
+        signedAt: h.signedAt,
+        signedBy: await userName(h.signedById),
+        note: h.note,
+        withdrawnAt: h.withdrawnAt,
+        withdrawnBy: await userName(h.withdrawnById),
+      }))
+    ),
+  });
+});
+
+tlrRouter.post("/signoff/:year", requireRoleOnDealOrg(...SIGN_OFF_ROLES), async (req, res) => {
+  const parsedYear = yearSchema.safeParse(req.params.year);
+  if (!parsedYear.success) return res.status(400).json({ error: "Invalid year" });
+  const body = z.object({ note: z.string().trim().max(1000).optional().nullable() }).safeParse(req.body ?? {});
+  if (!body.success) return res.status(400).json({ error: "Invalid note" });
+  const year = parsedYear.data;
+  const dealId = req.params.dealId;
+
+  const s = await signOffStatus(dealId, year);
+  if (s.blockers.length > 0) return res.status(422).json({ error: "Can't sign off yet", blockers: s.blockers });
+  if (s.state === "current") return res.status(409).json({ error: `The ${year} TLR is already signed off as it stands.` });
+
+  const created = await prisma.$transaction(async (tx) => {
+    // One sign-off in force at a time: an out-of-date one is superseded, not left alongside.
+    await tx.tlrSignOff.updateMany({ where: { dealId, reportingYear: year, withdrawnAt: null }, data: { withdrawnAt: new Date(), withdrawnById: req.user!.id } });
+    return tx.tlrSignOff.create({
+      data: { dealId, reportingYear: year, fingerprint: s.fingerprint, cellCount: s.cellCount, signedById: req.user!.id, note: body.data.note || null },
+    });
+  });
+  await recordAuditEvent(req, { dealId, objectType: "tlr_sign_off", objectId: created.id, action: "sign_off", afterData: { year, cells: s.cellCount, warnings: s.warnings, note: created.note } });
+  res.status(201).json({ id: created.id, signedAt: created.signedAt });
+});
+
+tlrRouter.delete("/signoff/:year", requireRoleOnDealOrg(...SIGN_OFF_ROLES), async (req, res) => {
+  const parsedYear = yearSchema.safeParse(req.params.year);
+  if (!parsedYear.success) return res.status(400).json({ error: "Invalid year" });
+  const dealId = req.params.dealId;
+  const latest = await prisma.tlrSignOff.findFirst({ where: { dealId, reportingYear: parsedYear.data, withdrawnAt: null }, orderBy: { signedAt: "desc" } });
+  if (!latest) return res.status(404).json({ error: "No sign-off in force for that year." });
+  await prisma.tlrSignOff.update({ where: { id: latest.id }, data: { withdrawnAt: new Date(), withdrawnById: req.user!.id } });
+  await recordAuditEvent(req, { dealId, objectType: "tlr_sign_off", objectId: latest.id, action: "withdraw_sign_off", afterData: { year: parsedYear.data } });
+  res.json({ ok: true });
 });
 
 tlrRouter.get("/exports", requireDealAccess, async (req, res) => {

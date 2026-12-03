@@ -1381,6 +1381,8 @@ model ExportBatch {
   generatedAt        DateTime     @default(now()) @map("generated_at")
   filedAt            DateTime?    @map("filed_at")
   certifiedAt        DateTime?    @map("certified_at")
+  // The TLR sign-off this workbook was generated under (TLR exports only).
+  tlrSignOffId       String?      @map("tlr_sign_off_id")
 
   fieldLineage ExportFieldLineage[]
 
@@ -1754,4 +1756,23 @@ model IlrReport {
 
   @@unique([organizationId, fiscalYear])
   @@map("ilr_reports")
+}
+
+// A compliance officer's approval of one deal's TLR data for a year, before the workbook is
+// generated. `fingerprint` is a hash of the exact workbook contents at sign-off: if the data
+// changes afterwards the sign-off no longer matches and a new one is needed to export.
+model TlrSignOff {
+  id             String    @id @default(uuid())
+  dealId         String    @map("deal_id")
+  reportingYear  Int       @map("reporting_year")
+  fingerprint    String
+  cellCount      Int       @map("cell_count")
+  signedById     String    @map("signed_by")
+  signedAt       DateTime  @default(now()) @map("signed_at")
+  note           String?
+  withdrawnAt    DateTime? @map("withdrawn_at")
+  withdrawnById  String?   @map("withdrawn_by")
+
+  @@index([dealId, reportingYear])
+  @@map("tlr_sign_offs")
 }

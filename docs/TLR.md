@@ -111,12 +111,45 @@ an open-ended number of draws. The QEI is stored per draw as its AMIS name
 | `PUT /values`                     | Impact (all roles), CDE admin/reviewer  | Save or clear field values              |
 | `POST /disbursements`             | same                                    | Add a draw                              |
 | `DELETE /disbursements/:id`       | same                                    | Remove a draw                           |
-| `POST /exports/:year`             | same                                    | Generate the workbook                   |
+| `GET /signoff/:year`              | anyone with deal access                 | Sign-off state, blockers, history       |
+| `POST /signoff/:year`             | Impact super admin / compliance manager, CDE admin | Sign off the data as it stands |
+| `DELETE /signoff/:year`           | same as sign off                        | Withdraw the sign-off in force          |
+| `POST /exports/:year`             | Impact (all roles), CDE admin/reviewer  | Generate the workbook (needs a current sign-off) |
 | `GET /exports`                    | anyone with deal access                 | List generated workbooks                |
 | `GET /exports/:exportId/download` | anyone with deal access                 | Download one                            |
 
 QALICBs can read but not write. A blocked export returns `422` with
 `{ error, blockers: string[] }`; the client's `ApiError.blockers` exposes the list.
+
+## Sign-off
+
+Before a workbook can be generated, a compliance officer signs off that year's TLR for the
+deal. Logic: `server/src/lib/tlrSignOff.ts`. Records: `TlrSignOff`.
+
+- **Who.** Impact super admin, Impact compliance manager, or the CDE's admin
+  (`SIGN_OFF_ROLES`). Analysts and reviewers prepare and validate the data, and can still
+  generate the workbook once it's signed off.
+- **What is approved.** The exact workbook contents. At sign-off the server builds the
+  workbook in memory and stores a SHA-256 fingerprint of every cell (`fingerprint()`).
+  Comparing that fingerprint with a fresh build tells whether the data has changed since.
+  This catches a change from any path (values, notes, disbursements, a catalog change) without
+  each write route having to clear the sign-off. If a change is reverted, the sign-off matches
+  again.
+- **States.** `none`, `current` (the data matches) or `stale` (it has changed since
+  sign-off).
+- **Blocked while there are problems.** Sign-off is refused (422 with `blockers`) while the
+  export would be blocked, while any validation error remains, or when there is no data.
+  Warnings don't block; their count is shown and recorded in the audit event.
+- **One sign-off in force at a time.** Signing off again supersedes the previous one, and
+  withdrawing ends it. Both keep the row, with `withdrawnAt` and `withdrawnById` set, so
+  the history stays.
+- **Export.** `POST /exports/:year` returns 422 unless the sign-off is `current`. Each
+  `ExportBatch` records the sign-off it was generated under (`tlrSignOffId`).
+- **Where it shows.**
+  - The deal's TLR data entry page, between the sheets and the upload file.
+  - The AMIS Reporting tab: the "Sign off" step counts signed-off deals, and the project
+    table has a Sign-off column. That state is computed per deal with data, by rebuilding
+    its workbook in memory.
 
 ## The export
 
