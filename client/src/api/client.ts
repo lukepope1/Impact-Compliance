@@ -435,6 +435,80 @@ export interface TlrWorkspace {
   values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null }[];
 }
 
+export type ComplianceReportStatus = "overdue" | "drafting" | "submitted" | "in_review" | "approved" | "exported" | "none";
+
+export interface ComplianceProject {
+  id: string;
+  dealCode: string;
+  name: string;
+  legalName: string;
+  location: string | null;
+  closingDate: string | null;
+  complianceStart: string | null;
+  complianceEnd: string | null;
+  complianceYear: number | null;
+  complianceComplete: boolean;
+  qliciTotal: number;
+  qliciOutstanding: number;
+  noteCount: number;
+  reportStatus: ComplianceReportStatus;
+  tlrStarted: boolean;
+  openIssues: number;
+  awaitingImpactReview: number;
+  awaitingCdeReview: number;
+  overdueCount: number;
+  nextItem: { title: string; dueDate: string; overdue: boolean; instanceId: string } | null;
+  exitsWithin12Months: boolean;
+}
+
+export interface ComplianceEvent {
+  id: string;
+  kind: "requirement" | "issue" | "compliance_end";
+  level: "project";
+  date: string;
+  title: string;
+  dealId: string;
+  dealName: string;
+  status: "complete" | "overdue" | "due";
+  owner: string | null;
+  rule: { cadence: string; category: string; dueRule: Record<string, unknown> } | null;
+  instanceId: string | null;
+}
+
+export type ChecklistCell = "verified" | "awaiting_review" | "missing" | "not_due" | "not_required";
+
+export interface ComplianceDocuments {
+  year: number;
+  columns: string[];
+  rows: { id: string; dealCode: string; name: string; documentCount: number; cells: Record<string, ChecklistCell> }[];
+  totals: { required: number; verified: number; missing: number; awaitingReview: number };
+  priorYearOpen: { dealId: string; dealName: string; title: string }[];
+}
+
+export interface TlrValidationIssue {
+  level: "error" | "warning";
+  family: "field_rules" | "prior_year" | "format";
+  dealId: string;
+  dealName: string;
+  field: string;
+  qliciCode?: string;
+  message: string;
+}
+
+export interface ComplianceAmis {
+  year: number;
+  deals: {
+    id: string;
+    name: string;
+    valuesEntered: number;
+    errors: number;
+    warnings: number;
+    latestExport: { id: string; fileName: string | null; generatedAt: string; status: string } | null;
+  }[];
+  issues: TlrValidationIssue[];
+  history: { year: number | null; workbooks: number }[];
+}
+
 export interface PortfolioSummary {
   year: number;
   deals: {
@@ -721,6 +795,13 @@ export const api = {
     request<IssueRow>(`/deals/${dealId}/issues/${issueId}/resolve`, { method: "POST", body: JSON.stringify({ resolution }) }),
 
   getPortfolioSummary: (year: number) => request<PortfolioSummary>(`/portfolio/summary?year=${year}`),
+
+  getComplianceProjects: (year: number) =>
+    request<{ year: number; projects: ComplianceProject[] }>(`/compliance/projects?year=${year}`),
+  getComplianceCalendar: (from: string, to: string) =>
+    request<{ events: ComplianceEvent[] }>(`/compliance/calendar?from=${from}&to=${to}`),
+  getComplianceDocuments: (year: number) => request<ComplianceDocuments>(`/compliance/documents?year=${year}`),
+  getComplianceAmis: (year: number) => request<ComplianceAmis>(`/compliance/amis?year=${year}`),
 
   getTlrWorkspace: (dealId: string, year: number) => request<TlrWorkspace>(`/deals/${dealId}/tlr?year=${year}`),
   saveTlrValues: (

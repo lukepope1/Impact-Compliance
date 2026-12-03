@@ -32,6 +32,13 @@ import MultiCdeSnapshot from "./pages/shared/MultiCdeSnapshot";
 import AmisCenter from "./pages/shared/AmisCenter";
 import TlrEditor from "./pages/shared/TlrEditor";
 import NotificationPreferences from "./pages/shared/NotificationPreferences";
+import ComplianceLayout from "./pages/compliance/ComplianceLayout";
+import ComplianceOverview from "./pages/compliance/ComplianceOverview";
+import ComplianceProjects from "./pages/compliance/ComplianceProjects";
+import ComplianceAllocations from "./pages/compliance/ComplianceAllocations";
+import ComplianceAmis from "./pages/compliance/ComplianceAmis";
+import ComplianceCalendar from "./pages/compliance/ComplianceCalendar";
+import ComplianceDocuments from "./pages/compliance/ComplianceDocuments";
 import NotFound from "./pages/shared/NotFound";
 import Login from "./auth/Login";
 
@@ -49,6 +56,14 @@ export default function App() {
         <Route path="/notifications/preferences" element={<NotificationPreferences />} />
 
         <Route path="/impact" element={<ImpactLayout />}>
+          <Route path="compliance" element={<ComplianceLayout portal="impact" />}>
+            <Route index element={<ComplianceOverview portal="impact" />} />
+            <Route path="projects" element={<ComplianceProjects portal="impact" />} />
+            <Route path="allocations" element={<ComplianceAllocations />} />
+            <Route path="amis" element={<ComplianceAmis portal="impact" />} />
+            <Route path="calendar" element={<ComplianceCalendar portal="impact" />} />
+            <Route path="documents" element={<ComplianceDocuments portal="impact" />} />
+          </Route>
           <Route path="deals" element={<DealList />} />
           <Route path="deals/new" element={<NewDeal />} />
           <Route path="review-queue" element={<ReviewQueueAll portal="impact" stage="impact" />} />
@@ -93,6 +108,14 @@ export default function App() {
         </Route>
 
         <Route path="/cde" element={<CdeLayout />}>
+          <Route path="compliance" element={<ComplianceLayout portal="cde" />}>
+            <Route index element={<ComplianceOverview portal="cde" />} />
+            <Route path="projects" element={<ComplianceProjects portal="cde" />} />
+            <Route path="allocations" element={<ComplianceAllocations />} />
+            <Route path="amis" element={<ComplianceAmis portal="cde" />} />
+            <Route path="calendar" element={<ComplianceCalendar portal="cde" />} />
+            <Route path="documents" element={<ComplianceDocuments portal="cde" />} />
+          </Route>
           <Route index element={<CdePortfolio />} />
           <Route path="deals" element={<DealsListAll portal="cde" rowLinkSuffix="" />} />
           <Route path="review-queue" element={<ReviewQueueAll portal="cde" stage="cde" />} />

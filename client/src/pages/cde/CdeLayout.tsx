@@ -2,6 +2,7 @@ import PortalLayout, { type NavItem } from "../shared/PortalLayout";
 
 const NAV_ITEMS: NavItem[] = [
   { to: "/cde", label: "Portfolio", end: true },
+  { to: "/cde/compliance", label: "Compliance" },
   { to: "/cde/review-queue", label: "Review Queue" },
   { to: "/cde/deals", label: "Deals" },
   { to: "/cde/amis", label: "AMIS" },

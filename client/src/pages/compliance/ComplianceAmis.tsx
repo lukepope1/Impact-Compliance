@@ -1,0 +1,221 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { api, type ComplianceAmis as AmisData, type TlrValidationIssue } from "../../api/client";
+import { useReportingYear } from "../shared/ReportingYear";
+import { fmtDate, type CompliancePortal } from "./complianceShared";
+
+/**
+ * Where collected data becomes the files a CDE uploads to AMIS (concept screen 5).
+ *
+ * The validation results are real: they come from server-side rules run over the saved TLR
+ * values (lib/tlrValidation.ts). Workflow steps the platform does not perform yet — sign-off
+ * and recording AMIS's IDs after upload — are shown as not built rather than as completed.
+ */
+const FAMILY_LABEL: Record<TlrValidationIssue["family"], string> = {
+  field_rules: "Field rules",
+  prior_year: "Prior-year checks",
+  format: "Format",
+};
+
+export default function ComplianceAmis({ portal }: { portal: CompliancePortal }) {
+  const [year] = useReportingYear();
+  const [data, setData] = useState<AmisData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lastRun, setLastRun] = useState<Date | null>(null);
+  const [running, setRunning] = useState(false);
+
+  function run() {
+    setRunning(true);
+    api
+      .getComplianceAmis(year)
+      .then((d) => {
+        setData(d);
+        setLastRun(new Date());
+      })
+      .catch((e) => setError(String(e.message ?? e)))
+      .finally(() => setRunning(false));
+  }
+
+  useEffect(() => {
+    setData(null);
+    run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [year]);
+
+  if (error) return <div className="alert alert-error">{error}</div>;
+  if (!data) return <p className="muted is-loading">Loading…</p>;
+
+  const errors = data.issues.filter((i) => i.level === "error");
+  const warnings = data.issues.filter((i) => i.level === "warning");
+  const started = data.deals.filter((d) => d.valuesEntered > 0).length;
+  const exported = data.deals.filter((d) => d.latestExport).length;
+  const total = data.deals.length;
+  const families = (Object.keys(FAMILY_LABEL) as TlrValidationIssue["family"][]).map((f) => ({
+    family: f,
+    errors: errors.filter((i) => i.family === f).length,
+  }));
+
+  const steps = [
+    { label: "Collect", detail: `${started} of ${total} projects have TLR data`, state: started === 0 ? "todo" : started === total ? "done" : "active" },
+    { label: "Validate", detail: errors.length ? `${errors.length} ${errors.length === 1 ? "error" : "errors"} to clear` : started ? "No errors" : "Nothing to check yet", state: errors.length ? "blocked" : started ? "done" : "todo" },
+    { label: "Sign off", detail: "Not built yet — compliance officer approval", state: "unbuilt" },
+    { label: "Export", detail: `${exported} of ${total} workbooks generated`, state: exported === 0 ? "todo" : exported === total ? "done" : "active" },
+    { label: "Upload to AMIS", detail: "Done by the CDE in AMIS", state: "manual" },
+    { label: "Record AMIS IDs", detail: "Not built yet — saves IDs for next year", state: "unbuilt" },
+  ];
+
+  return (
+    <>
+      <div className="stat-grid">
+        <div className="stat-card stat-info">
+          <div className="d-flex justify-between">
+            <strong>Transaction Level Report</strong>
+            <span className="badge badge-info">{exported} of {total}</span>
+          </div>
+          <div className="progress mt-8"><span style={{ width: `${total ? (exported / total) * 100 : 0}%` }} /></div>
+          <div className="text-sm muted mt-8">{total - exported} still to export · {errors.length} validation {errors.length === 1 ? "error" : "errors"}</div>
+        </div>
+        <div className="stat-card stat-pending">
+          <div className="d-flex justify-between"><strong>Institution Level Report</strong><span className="badge badge-neutral">Not built</span></div>
+          <div className="text-sm muted mt-8">An open item in the concept.</div>
+        </div>
+        <div className="stat-card stat-pending">
+          <div className="d-flex justify-between"><strong>Compliance questions</strong><span className="badge badge-neutral">Not built</span></div>
+          <div className="text-sm muted mt-8">Needs Allocation Agreement commitments.</div>
+        </div>
+        <div className="stat-card stat-pending">
+          <div className="d-flex justify-between"><strong>Financial statement audit</strong><span className="badge badge-neutral">Not built</span></div>
+          <div className="text-sm muted mt-8">CDE-level obligations are not yet recorded.</div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="d-flex justify-between items-baseline flex-wrap gap-8">
+          <h2 className="m-0 c-brand">Transaction Level Report</h2>
+          <span className="text-sm muted">{total} projects · built from project records</span>
+        </div>
+        <ol className="workflow">
+          {steps.map((s, i) => (
+            <li key={s.label} className={`step-${s.state}`}>
+              <span className="step-num">{s.state === "done" ? "✓" : i + 1}</span>
+              <div>
+                <strong>{s.label}</strong>
+                <div className="text-sm muted">{s.detail}</div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="split">
+        <div className="split-main">
+          <div className="card">
+            <div className="d-flex justify-between items-center flex-wrap gap-8">
+              <h2 className="m-0">Validation results</h2>
+              <div className="d-flex gap-8 items-center flex-wrap">
+                <span className="badge badge-danger">{errors.length} {errors.length === 1 ? "error" : "errors"}</span>
+                <span className="badge badge-warning">{warnings.length} {warnings.length === 1 ? "warning" : "warnings"}</span>
+                <span className="text-sm muted">{lastRun ? `Last run ${lastRun.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span>
+                <button className="btn-secondary" onClick={run} disabled={running}>
+                  {running ? "Running…" : "Run all validations"}
+                </button>
+              </div>
+            </div>
+            <div className="text-sm mt-8 mb-12 d-flex gap-16 flex-wrap">
+              {families.map((f) => (
+                <span key={f.family} className={f.errors ? "c-danger" : "c-success"}>
+                  {f.errors ? "✕" : "✓"} {FAMILY_LABEL[f.family]} · {f.errors ? `${f.errors} ${f.errors === 1 ? "error" : "errors"}` : "pass"}
+                </span>
+              ))}
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Level</th><th>Project</th><th>Field</th><th>Issue</th><th></th></tr>
+                </thead>
+                <tbody>
+                  {[...errors, ...warnings].map((i, n) => (
+                    <tr key={n}>
+                      <td><span className={`badge ${i.level === "error" ? "badge-danger" : "badge-warning"}`}>{i.level === "error" ? "Error" : "Warning"}</span></td>
+                      <td>
+                        {i.dealName}
+                        {i.qliciCode && <div className="text-sm muted">{i.qliciCode}</div>}
+                      </td>
+                      <td className="cell-code">{i.field}</td>
+                      <td className="text-sm">{i.message}</td>
+                      <td><Link to={`/${portal}/deals/${i.dealId}/tlr?year=${year}`}>Fix</Link></td>
+                    </tr>
+                  ))}
+                  {data.issues.length === 0 && (
+                    <tr>
+                      <td className="state-cell" colSpan={5}>
+                        {started === 0
+                          ? `No FY${year} TLR data has been entered yet, so there is nothing to validate.`
+                          : "All checks pass on the data entered so far."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-sm muted mb-0">
+              Blank fields are not flagged here; each rule runs once the values it compares are entered.
+            </p>
+          </div>
+
+          <div className="card">
+            <h2>Workbooks by project</h2>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Project</th><th className="ta-right">Values entered</th><th>Status</th><th>Latest workbook</th><th></th></tr>
+                </thead>
+                <tbody>
+                  {data.deals.map((d) => (
+                    <tr key={d.id}>
+                      <td>{d.name}</td>
+                      <td className="ta-right">{d.valuesEntered}</td>
+                      <td>
+                        {d.errors > 0 ? (
+                          <span className="badge badge-danger">{d.errors} {d.errors === 1 ? "error" : "errors"}</span>
+                        ) : d.valuesEntered === 0 ? (
+                          <span className="badge badge-neutral">Not started</span>
+                        ) : (
+                          <span className="badge badge-success">Ready</span>
+                        )}
+                      </td>
+                      <td className="text-sm">{d.latestExport ? fmtDate(d.latestExport.generatedAt) : <span className="muted">None yet</span>}</td>
+                      <td><Link to={`/${portal}/deals/${d.id}/amis?year=${year}`}>Open</Link></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div className="split-aside">
+          <div className="card">
+            <h2>Export format</h2>
+            <p className="text-sm m-0">
+              Workbooks are produced per project as the four-sheet TLR file, matching the AMIS certification workbook.
+              The concept's six New/Update CSV templates and XML output are not built yet.
+            </p>
+          </div>
+          <div className="card">
+            <h2>Submission history</h2>
+            {data.history.length === 0 && <p className="muted text-sm m-0">No workbooks generated for earlier years.</p>}
+            <ul className="date-list">
+              {data.history.map((h) => (
+                <li key={h.year ?? "unknown"}>
+                  <span className="date-list-date">FY{h.year}</span>
+                  <span className="date-list-title">{h.workbooks} {h.workbooks === 1 ? "workbook" : "workbooks"} generated</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
