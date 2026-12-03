@@ -13,6 +13,8 @@ import { previewAmisResults } from "../lib/tlrAmisResults";
 const resultsUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
 import { TLR_MAPPING_NAME, TLR_MAPPING_VERSION } from "../lib/tlrFieldCatalog";
 import { storage, EVIDENCE_BUCKET } from "../lib/storage";
+import { DONT_KNOW, GUIDANCE_SOURCE, NA, allowsDontKnow, allowsNa, formGuidance, guidanceFor } from "../lib/tlrGuidanceRules";
+import { validateTlr } from "../lib/tlrValidation";
 
 export const tlrRouter = Router({ mergeParams: true });
 
@@ -48,6 +50,19 @@ const WRITE_ROLES = [
   "cde_reviewer",
 ] as const;
 
+// The editable fields with what the May 2026 guidance says about each, computed once.
+const OBJECTS_WITH_GUIDANCE = EDITABLE_TLR_OBJECTS.map((o) => ({
+  ...o,
+  fields: o.fields.map((f) => ({ ...f, guidance: formGuidance(f.fieldCode) })),
+}));
+
+/** This deal's validation issues for a year, for the editor to show beside each field. */
+tlrRouter.get("/issues/:year", requireDealAccess, async (req, res) => {
+  const parsedYear = yearSchema.safeParse(req.params.year);
+  if (!parsedYear.success) return res.status(400).json({ error: "Invalid year" });
+  res.json({ issues: await validateTlr([req.params.dealId], parsedYear.data) });
+});
+
 tlrRouter.get("/", requireDealAccess, async (req, res) => {
   const parsedYear = yearSchema.safeParse(req.query.year ?? new Date().getUTCFullYear());
   if (!parsedYear.success) return res.status(400).json({ error: "Invalid year" });
@@ -80,7 +95,8 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
 
   res.json({
     year,
-    objects: EDITABLE_TLR_OBJECTS,
+    objects: OBJECTS_WITH_GUIDANCE,
+    guidanceSource: GUIDANCE_SOURCE,
     projectNumberField: PROJECT_NUMBER_FIELD,
     qlicis,
     disbursements: disbursements.map((d) => ({
@@ -162,6 +178,14 @@ tlrRouter.put("/values", requireRoleOnDealOrg(...WRITE_ROLES), async (req, res) 
     if (column === "valueNumber") {
       typed = Number(v.value);
       if (!Number.isFinite(typed as number)) return res.status(400).json({ error: `${spec.amisFieldName} must be a number` });
+    } else if (column === "valueBoolean" && (v.value === NA || v.value === DONT_KNOW)) {
+      // A YES/NO field the guidance also allows NA (or Don't Know) on: kept as text so it
+      // isn't mistaken for NO.
+      const rule = guidanceFor(v.fieldCode);
+      const allowed = rule && (v.value === NA ? allowsNa(rule) : allowsDontKnow(rule));
+      if (!allowed) return res.status(400).json({ error: `${spec.amisFieldName} doesn't allow ${v.value}` });
+      prepared.push({ fieldDefinitionId: definitionId, qliciId: v.qliciId, data: { valueText: v.value } });
+      continue;
     } else if (column === "valueBoolean") {
       typed = v.value === true || v.value === "true";
     } else if (column === "valueDate") {

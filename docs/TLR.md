@@ -295,6 +295,37 @@ Only projects and notes with TLR values saved for the prior year are counted.
 A value not entered yet this year is shown as "not entered", not as a mismatch. These are
 shown on the card only; they don't block sign-off or export.
 
+## Field rules from the TLR guidance
+
+Each field's rules come from Part II of the CDFI Fund's *NMTC TLR Reporting Instructions for AMIS* (May 2026, updated June 2026). `server/src/lib/tlrGuidance.ts` is generated from that PDF, with a page number for every field:
+
+    pdftotext -layout NMTCAllocateeTLRGuidance_May2026_Updated_June2026.pdf guide.txt
+    node server/scripts/generate-tlr-guidance.mjs guide.txt
+
+Fields are matched to the catalog by AMIS object and column letter. All 194 match. `server/src/lib/tlrGuidanceRules.ts` applies the rules.
+
+**Errors.** Each stored value is checked against these rules, and any problem blocks sign-off:
+- A value that isn't in a picklist. This applies only to the 25 lists the PDF lays out cleanly (`optionsCertain`); the other lists are shown as hints only.
+- Text longer than the stated character limit.
+- A wrong number format: "up to eight digits", numeric text, too many decimals, or outside a stated range.
+- NA or Don't Know on a field that doesn't allow it.
+
+**Warnings.** These appear once a deal has any TLR value:
+- Mandatory fields that are blank, grouped per sheet and per note.
+- Conditionally required fields that are blank, when their condition is met. The condition must be a plain "<field> = <values>" clause, or several joined by "and". 71 of the 102 conditional fields work this way.
+  - The condition may name a field on the other sheet. A note-field clause is met if any note on the deal meets it.
+
+**NA and Don't Know.** 22 YES/NO fields also allow NA, and one allows Don't Know. These answers are stored as text so they're never read as NO, and they're exported exactly as written.
+
+**Shown on the form, not checked.** These stay as the guidance's own words under each field ("Guidance p.N", with a link to that page):
+- conditions involving dates (the comparison symbol is lost in the PDF text);
+- conditions with "not";
+- Multi-CDE conditions;
+- "one or more notes";
+- the guidance's own typos, such as RERHCO.
+
+`GET /api/deals/:dealId/tlr/issues/:year` returns a deal's issues. The workspace response carries `guidance` on each field and `guidanceSource`.
+
 ## Known gaps
 
 - No automated tests. Highest-value first tests: export headers equal the catalog; derived

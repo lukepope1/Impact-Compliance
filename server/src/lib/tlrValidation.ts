@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
-import { PROJECT_NUMBER_FIELD } from "./tlrScope";
+import { EDITABLE_TLR_OBJECTS, PROJECT_NUMBER_FIELD } from "./tlrScope";
+import { checkValue, clauseMet, describeCondition, guidanceFor, simpleConditionsFor } from "./tlrGuidanceRules";
 
 /**
  * Validation of saved TLR values, run before a workbook is produced.
@@ -194,6 +195,58 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
           field: "Principal Balance Outstanding",
           message: `Balance fell by $${fmt(balancePrior - balance)} since ${year - 1}. Confirm the repayment and check whether it must be reinvested.`,
         });
+      }
+    }
+  }
+
+  // ---- Field rules from the TLR guidance (May 2026), per deal and per note ----
+  for (const dealId of dealIds) {
+    const v = current.get(dealId) ?? new Map<string, unknown>();
+    if (v.size === 0) continue; // nothing entered yet: no completeness noise
+    const notes = qlicis.filter((x) => x.dealId === dealId);
+    // A clause names a field on either sheet: project fields are read once per deal; a
+    // note field is met if any note on the deal meets it.
+    const read = (fieldCode: string, object: string, qliciId: string | null) =>
+      object === "tlr_note__c" ? (qliciId ? [v.get(key(fieldCode, qliciId))] : notes.map((n) => v.get(key(fieldCode, n.id)))) : [v.get(key(fieldCode, null))];
+
+    for (const o of EDITABLE_TLR_OBJECTS) {
+      const scopes: (string | null)[] = o.scope === "qlici" ? notes.map((n) => n.id) : [null];
+      for (const qliciId of scopes) {
+        const qliciCode = qliciId ? notes.find((n) => n.id === qliciId)?.qliciCode : undefined;
+        const blankMandatory: string[] = [];
+        const blankConditional: string[] = [];
+        for (const f of o.fields) {
+          const value = v.get(key(f.fieldCode, qliciId));
+          const problem = checkValue(f.fieldCode, value);
+          if (problem) issues.push({ level: "error", family: "format", dealId, qliciCode, field: f.amisFieldName, message: problem });
+          if (value !== undefined && value !== null && value !== "") continue;
+          const rule = guidanceFor(f.fieldCode);
+          // The project number has its own check above; the note sheet's Project Number is assigned by AMIS.
+          if (rule?.mandatory && f.fieldCode !== PROJECT_NUMBER_FIELD && f.fieldCode !== "tlr_note.project_number") blankMandatory.push(f.amisFieldName);
+          const met = simpleConditionsFor(f.fieldCode).find((c) => c.clauses.every((cl) => read(cl.fieldCode, cl.object, qliciId).some((x) => clauseMet(cl, x))));
+          if (met) blankConditional.push(`${f.amisFieldName} (because ${describeCondition(met)})`);
+        }
+        const sheet = o.amisObject.replace(/^tlr_|__c$/g, "");
+        if (blankMandatory.length) {
+          issues.push({
+            level: "warning",
+            family: "field_rules",
+            dealId,
+            qliciCode,
+            field: `Mandatory ${sheet} fields`,
+            message: `${blankMandatory.length} mandatory ${sheet} ${blankMandatory.length === 1 ? "field is" : "fields are"} blank: ${blankMandatory.slice(0, 6).join(", ")}${blankMandatory.length > 6 ? `, and ${blankMandatory.length - 6} more` : ""}.`,
+          });
+        }
+        if (blankConditional.length) {
+          issues.push({
+            level: "warning",
+            family: "field_rules",
+            dealId,
+            qliciCode,
+            field: `Required by other answers (${sheet})`,
+            message: `Required because of other answers, and blank: ${blankConditional.slice(0, 5).join("; ")}${blankConditional.length > 5 ? `; and ${blankConditional.length - 5} more` : ""}.`,
+          });
+        }
       }
     }
   }

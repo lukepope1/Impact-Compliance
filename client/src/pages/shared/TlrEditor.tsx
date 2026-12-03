@@ -12,7 +12,7 @@ import {
   type TlrWorkspace,
   type ExportBatchRow,
   ApiError,
-} from "../../api/client";
+  type TlrFieldGuidance } from "../../api/client";
 import { useReportingYear, YearPicker } from "./ReportingYear";
 
 /**
@@ -182,7 +182,7 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
         return {
           fieldCode,
           qliciId: scope === "deal" ? null : scope,
-          value: raw === "" ? null : isBoolean ? raw === "true" : raw,
+          value: raw === "" ? null : isBoolean && raw !== "NA" && raw !== "Don't Know" ? raw === "true" : raw,
         };
       });
       await api.saveTlrValues(dealId, year, payload);
@@ -413,8 +413,12 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
                       return (
                         <tr key={f.fieldCode}>
                           <td>
-                            <label htmlFor={`f-${f.fieldCode}`}>{f.amisFieldName}</label>
+                            <label htmlFor={`f-${f.fieldCode}`}>
+                              {f.amisFieldName}
+                              {f.guidance?.mandatory && <span className="required-mark" title="Mandatory (TLR guidance)"> *</span>}
+                            </label>
                             <div className="muted text-sm">{f.dataType}</div>
+                            {f.guidance && <FieldGuidance g={f.guidance} url={data.guidanceSource.url} />}
                           </td>
                           <td>
                             {f.dataType === "boolean" ? (
@@ -427,6 +431,23 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
                                 <option value="">—</option>
                                 <option value="true">Yes</option>
                                 <option value="false">No</option>
+                                {f.guidance?.allowsNa && <option value="NA">NA</option>}
+                                {f.guidance?.allowsDontKnow && <option value="Don't Know">Don't Know</option>}
+                              </select>
+                            ) : f.dataType === "text" && f.guidance && f.guidance.options.length > 0 ? (
+                              <select
+                                id={`f-${f.fieldCode}`}
+                                value={value}
+                                disabled={disabled}
+                                onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+                              >
+                                <option value="">—</option>
+                                {value && !f.guidance.options.some((o) => o.toUpperCase() === value.toUpperCase()) && (
+                                  <option value={value}>{value} (not an AMIS value)</option>
+                                )}
+                                {f.guidance.options.map((o) => (
+                                  <option key={o} value={o}>{o}</option>
+                                ))}
                               </select>
                             ) : (
                               <input
@@ -744,3 +765,30 @@ function Disbursements({
 }
 
 const SOURCE_LABEL: Record<"qei" | "rqi" | "other", string> = { qei: "QEI", rqi: "RQI", other: "Other" };
+
+/** The guidance's own words for a field, folded away under its label. */
+function FieldGuidance({ g, url }: { g: TlrFieldGuidance; url: string }) {
+  const hasDetail = g.format || g.conditions.length || g.validations.length || g.advisoryOptions.length;
+  if (!hasDetail) return null;
+  return (
+    <details className="field-guidance text-sm">
+      <summary className="muted">Guidance{g.page ? ` p.${g.page}` : ""}</summary>
+      {g.format && <div>{g.format}</div>}
+      {g.conditions.map((c) => (
+        <div key={c}>{c}</div>
+      ))}
+      {g.validations.map((v) => (
+        <div key={v} className="muted">{v}</div>
+      ))}
+      {g.advisoryOptions.length > 0 && <div className="muted">Codes listed: {g.advisoryOptions.join(", ")}</div>}
+      {g.checkedConditions.length > 0 && (
+        <div className="muted">Checked by the platform: {g.checkedConditions.join("; ")}</div>
+      )}
+      {g.page && (
+        <a href={`${url}#page=${g.page}`} target="_blank" rel="noreferrer">
+          Open the guidance at p.{g.page}
+        </a>
+      )}
+    </details>
+  );
+}

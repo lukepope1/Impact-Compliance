@@ -43,6 +43,8 @@ function formatBoolean(value: boolean, observed: string[]) {
 
 function formatValue(field: TlrFieldSpec, value: unknown): string | number | null {
   if (value === null || value === undefined || value === "") return null;
+  // NA / Don't Know on a YES/NO field are stored as text and exported as the guidance writes them.
+  if (field.dataType === "boolean" && (value === "NA" || value === "Don't Know")) return value;
   if (field.dataType === "boolean") return formatBoolean(value === true || value === "true", field.observed);
   if (field.dataType === "date") {
     const d = value instanceof Date ? value : new Date(String(value));

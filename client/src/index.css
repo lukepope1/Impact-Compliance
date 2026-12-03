@@ -1196,3 +1196,8 @@ tr.row-planned td { background: var(--bg); }
 .cq-question textarea { width: 100%; }
 
 .legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+
+.required-mark { color: var(--danger, #b42318); font-weight: 600; }
+.field-guidance { margin-top: 4px; }
+.field-guidance summary { cursor: pointer; }
+.field-guidance > div, .field-guidance > a { margin-top: 2px; }

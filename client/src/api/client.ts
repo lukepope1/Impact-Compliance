@@ -406,6 +406,27 @@ export interface TlrFieldSpec {
   sortOrder: number;
   /** Real values from a filed TLR, shown as a hint beside fields whose meaning isn't obvious. */
   observed: string[];
+  /** What the CDFI Fund's TLR guidance (May 2026) says about this field, with its page. */
+  guidance: TlrFieldGuidance | null;
+}
+
+export interface TlrFieldGuidance {
+  label: string;
+  page: number | null;
+  mandatory: boolean;
+  format: string | null;
+  conditions: string[];
+  validations: string[];
+  /** The values AMIS accepts, where the guidance lists them cleanly. */
+  options: string[];
+  /** Codes read from a list whose layout didn't pair cleanly: shown as hints only. */
+  advisoryOptions: string[];
+  multiSelect: boolean;
+  allowsNa: boolean;
+  allowsDontKnow: boolean;
+  callouts: string[];
+  /** The conditions the platform checks, in readable form. */
+  checkedConditions: string[];
 }
 
 export interface TlrObjectSpec {
@@ -430,6 +451,7 @@ export interface TlrDisbursementRow {
 
 export interface TlrWorkspace {
   year: number;
+  guidanceSource: { title: string; url: string };
   objects: TlrObjectSpec[];
   /** The field code carrying the deal's project number, entered once and written to three columns. */
   projectNumberField: string;
