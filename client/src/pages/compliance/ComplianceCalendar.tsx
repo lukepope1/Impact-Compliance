@@ -15,7 +15,7 @@ import { fmtDate, type CompliancePortal } from "./complianceShared";
  */
 type View = "month" | "list";
 const LEVELS = [
-  { key: "cde", label: "CDE", note: "Allocatee obligations", available: false },
+  { key: "cde", label: "CDE", note: "Board, audit, AMIS, investor reporting", available: true },
   { key: "allocation", label: "Allocation", note: "Form 8874-A, planned QEIs", available: true },
   { key: "sub_cde", label: "Sub-CDE", note: "Credits, tests, reinvestment", available: true },
   { key: "project", label: "Project", note: "QALICB reporting, deadlines", available: true },
@@ -54,7 +54,7 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
   const [events, setEvents] = useState<ComplianceEvent[] | null>(null);
   const [upcoming, setUpcoming] = useState<ComplianceEvent[]>([]);
   const [selected, setSelected] = useState<ComplianceEvent | null>(null);
-  const [shown, setShown] = useState<Record<string, boolean>>({ allocation: true, sub_cde: true, project: true });
+  const [shown, setShown] = useState<Record<string, boolean>>({ cde: true, allocation: true, sub_cde: true, project: true });
   const visible = (e: ComplianceEvent) => shown[e.level] !== false;
   const [error, setError] = useState<string | null>(null);
 
@@ -224,11 +224,12 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
               {selected.rule && (
                 <div className="field">
                   <div className="field-label">Rule</div>
-                  <div className="field-value">{humanize(selected.rule.cadence)} · {humanize(selected.rule.category)}</div>
+                  <div className="field-value">{selected.kind === "obligation" ? `${selected.rule.cadence} · ${selected.rule.category}` : `${humanize(selected.rule.cadence)} · ${humanize(selected.rule.category)}`}</div>
                 </div>
               )}
               <div className="btn-row">
                 {selected.instanceId && <Link className="btn" to={`/${portal}/deals/${selected.dealId}/deadlines`}>Open deadlines</Link>}
+                {selected.kind === "obligation" && <Link className="btn" to={`/${portal}/compliance#cde-obligations`}>Open CDE obligations</Link>}
                 {selected.kind === "allocation" && <Link className="btn" to={`/${portal}/compliance/allocations`}>Open Allocations &amp; QEIs</Link>}
                 {selected.dealId && <Link className="btn btn-secondary" to={`/${portal}/deals/${selected.dealId}`}>Open deal</Link>}
               </div>

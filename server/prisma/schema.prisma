@@ -410,6 +410,10 @@ model Organization {
   einLast4         String?          @map("ein_last4")
   status           OrgStatus        @default(active)
   settings         Json             @default("{}")
+  // The CDE's fiscal year end. CDE-level deadlines are measured from it — the annual AMIS
+  // report is due 180 days after — so it is a column rather than a loose setting.
+  fiscalYearEndMonth Int            @default(12) @map("fiscal_year_end_month")
+  fiscalYearEndDay   Int            @default(31) @map("fiscal_year_end_day")
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
 
@@ -427,6 +431,7 @@ model Organization {
   notifications          Notification[]
   auditEvents            AuditEvent[]
   allocations            Allocation[]
+  cdeObligations         CdeObligation[]
 
   @@map("organizations")
 }
@@ -1542,8 +1547,9 @@ model Allocation {
   createdAt                DateTime         @default(now()) @map("created_at")
   updatedAt                DateTime         @updatedAt @map("updated_at")
 
-  commitments  AllocationCommitment[]
-  subCdes      SubCde[]
+  commitments     AllocationCommitment[]
+  subCdes         SubCde[]
+  cdeObligations  CdeObligation[]
 
   @@unique([allocateeOrganizationId, round])
   @@map("allocations")
@@ -1662,4 +1668,66 @@ model SubCdeChecklistItem {
 
   @@unique([subCdeId, step])
   @@map("sub_cde_checklist_items")
+}
+
+// ---------- CDE-level obligations ----------
+//
+// Obligations that belong to the CDE (or one of its allocations) rather than to a deal:
+// advisory board meetings, the annual AMIS report, the financial statement audit, investor
+// reporting and the like. Each is a rule that generates dated occurrences — the rule is
+// stored, the occurrences are calculated from it, and only completions are recorded. So a
+// changed rule or fiscal year end immediately changes what is due, with no generated rows to
+// fall out of step.
+
+enum CdeObligationKind {
+  advisory_board
+  annual_amis_report
+  financial_audit
+  investor_reporting
+  certification
+  other
+}
+
+model CdeObligation {
+  id               String            @id @default(uuid())
+  organizationId   String            @map("organization_id")
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Set for allocation-level obligations (investor reporting under one allocation's
+  // operating agreements); null for obligations of the CDE as a whole.
+  allocationId     String?           @map("allocation_id")
+  allocation       Allocation?       @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+  kind             CdeObligationKind
+  title            String
+  // Length of each period in months (12 annual, 6 semiannual, 3 quarterly, 1 monthly).
+  // Periods end on the CDE's fiscal year end and every frequencyMonths before or after it.
+  frequencyMonths  Int               @map("frequency_months")
+  // Days after a period ends that the obligation is due. 0 means "within the period".
+  dueOffsetDays    Int               @default(0) @map("due_offset_days")
+  // The first period to generate, so a new rule doesn't produce years of past occurrences.
+  startDate        DateTime          @map("start_date") @db.Date
+  endDate          DateTime?         @map("end_date") @db.Date
+  ownerLabel       String?           @map("owner_label")
+  basis            String?
+  active           Boolean           @default(true)
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  completions  CdeObligationCompletion[]
+
+  @@index([organizationId])
+  @@map("cde_obligations")
+}
+
+model CdeObligationCompletion {
+  id             String        @id @default(uuid())
+  obligationId   String        @map("obligation_id")
+  obligation     CdeObligation @relation(fields: [obligationId], references: [id], onDelete: Cascade)
+  periodEnd      DateTime      @map("period_end") @db.Date
+  completedOn    DateTime      @map("completed_on") @db.Date
+  completedById  String?       @map("completed_by")
+  note           String?
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  @@unique([obligationId, periodEnd])
+  @@map("cde_obligation_completions")
 }

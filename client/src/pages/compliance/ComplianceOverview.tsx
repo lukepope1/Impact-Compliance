@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type AllocationDetail, type ComplianceAmis, type ComplianceEvent, type ComplianceProject } from "../../api/client";
+import { api, type AllocationDetail, type CdeObligationsResponse, type ComplianceAmis, type ComplianceEvent, type ComplianceProject } from "../../api/client";
+import CdeObligations from "./CdeObligations";
 import { useReportingYear } from "../shared/ReportingYear";
 import { fmtDate, fmtMillions, type CompliancePortal } from "./complianceShared";
 
@@ -18,8 +19,12 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
   const [amis, setAmis] = useState<ComplianceAmis | null>(null);
   const [events, setEvents] = useState<ComplianceEvent[] | null>(null);
   const [allocations, setAllocations] = useState<AllocationDetail[] | null>(null);
+  const [obligations, setObligations] = useState<CdeObligationsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const base = `/${portal}/compliance`;
+
+  const loadObligations = () => api.listCdeObligations().then(setObligations).catch(() => setObligations({ organizations: [], obligations: [] }));
+  useEffect(() => { loadObligations(); }, []);
 
   useEffect(() => {
     setProjects(null);
@@ -42,7 +47,7 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
   }, [year]);
 
   if (error) return <div className="alert alert-error">{error}</div>;
-  if (!projects || !amis || !events || !allocations) return <p className="muted is-loading">Loading…</p>;
+  if (!projects || !amis || !events || !allocations || !obligations) return <p className="muted is-loading">Loading…</p>;
 
   const commitments = allocations.flatMap((a) => a.commitments.map((c) => ({ ...c, round: a.round })));
   const commitmentsMet = commitments.filter((c) => c.met).length;
@@ -66,8 +71,22 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
   const exported = amis.deals.filter((d) => d.latestExport).length;
   const readinessPct = amis.deals.length ? Math.round((exported / amis.deals.length) * 100) : 0;
 
+  const overdueObligations = obligations.obligations.flatMap((o) =>
+    o.occurrences.filter((x) => x.status === "overdue").map((x) => ({ ...x, title: o.title, org: o.organization.name }))
+  );
+  const audit = obligations.obligations.find((o) => o.kind === "financial_audit") ?? null;
+  const auditOpen = audit?.occurrences.find((x) => x.status !== "complete") ?? null;
+  const auditDone = audit ? [...audit.occurrences].reverse().find((x) => x.status === "complete") ?? null : null;
+
   // Risk watch: only conditions the data can actually establish.
   const risks: { tone: string; title: string; text: string; link?: string; linkLabel?: string }[] = [
+    ...overdueObligations.slice(0, 3).map((o) => ({
+      tone: "danger",
+      title: "CDE obligation",
+      text: `${o.org}: ${o.title} for the period to ${fmtDate(o.periodEnd)} was due ${fmtDate(o.dueDate)} and isn't recorded.`,
+      link: `${base}#cde-obligations`,
+      linkLabel: "Open obligations",
+    })),
     ...overdue.slice(0, 3).map((p) => ({
       tone: "danger",
       title: "Overdue",
@@ -200,9 +219,19 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
               <div>
                 <div className="d-flex justify-between">
                   <strong>Financial statement audit</strong>
-                  <span className="badge badge-neutral">Not tracked</span>
+                  {!audit ? (
+                    <span className="badge badge-neutral">Not set up</span>
+                  ) : auditOpen?.status === "overdue" ? (
+                    <span className="badge badge-danger">Overdue</span>
+                  ) : (
+                    <span className="badge badge-neutral">Due {fmtDate(auditOpen?.dueDate)}</span>
+                  )}
                 </div>
-                <p className="text-sm muted">CDE-level obligations are not yet recorded.</p>
+                <p className="text-sm muted">
+                  {!audit
+                    ? "Add it under CDE obligations below."
+                    : `${auditOpen ? `Period to ${fmtDate(auditOpen.periodEnd)}.` : ""}${auditDone ? ` Last completed ${fmtDate(auditDone.completedOn)}.` : ""}`}
+                </p>
               </div>
             </div>
           </div>
@@ -253,6 +282,10 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
             </ul>
           </div>
         </div>
+      </div>
+
+      <div id="cde-obligations" className="mt-16">
+        <CdeObligations onChange={loadObligations} />
       </div>
     </>
   );

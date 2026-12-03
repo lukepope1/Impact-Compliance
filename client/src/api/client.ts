@@ -463,7 +463,7 @@ export interface ComplianceProject {
 
 export interface ComplianceEvent {
   id: string;
-  kind: "requirement" | "issue" | "compliance_end" | "allocation";
+  kind: "requirement" | "issue" | "compliance_end" | "allocation" | "obligation";
   level: "project" | "sub_cde" | "allocation" | "cde";
   date: string;
   title: string;
@@ -473,6 +473,9 @@ export interface ComplianceEvent {
   owner: string | null;
   rule: { cadence: string; category: string; dueRule: Record<string, unknown> } | null;
   instanceId: string | null;
+  /** Set on CDE obligation occurrences, so the calendar can mark one done in place. */
+  obligationId?: string;
+  periodEnd?: string;
 }
 
 export type ChecklistCell = "verified" | "awaiting_review" | "missing" | "not_due" | "not_required";
@@ -610,6 +613,38 @@ export interface AllocationDetail {
   guidance: Record<string, PlannedCommitmentGuidance[]>;
   subCdes: SubCdeRow[];
   threshold: number;
+}
+
+export type CdeObligationKind = "advisory_board" | "annual_amis_report" | "financial_audit" | "investor_reporting" | "certification" | "other";
+
+export interface CdeObligationOccurrence {
+  periodStart: string;
+  periodEnd: string;
+  dueDate: string;
+  status: "complete" | "overdue" | "due";
+  completedOn: string | null;
+  note: string | null;
+}
+
+export interface CdeObligationRow {
+  id: string;
+  organization: { id: string; name: string };
+  allocation: { id: string; round: string } | null;
+  kind: CdeObligationKind;
+  title: string;
+  frequencyMonths: number;
+  dueOffsetDays: number;
+  timing: string;
+  startDate: string;
+  ownerLabel: string | null;
+  basis: string | null;
+  level: "cde" | "allocation";
+  occurrences: CdeObligationOccurrence[];
+}
+
+export interface CdeObligationsResponse {
+  organizations: { id: string; legalName: string; fiscalYearEndMonth: number; fiscalYearEndDay: number; canEdit: boolean }[];
+  obligations: CdeObligationRow[];
 }
 
 export interface PortfolioSummary {
@@ -905,6 +940,33 @@ export const api = {
     request<{ events: ComplianceEvent[] }>(`/compliance/calendar?from=${from}&to=${to}`),
   getComplianceDocuments: (year: number) => request<ComplianceDocuments>(`/compliance/documents?year=${year}`),
   getComplianceAmis: (year: number) => request<ComplianceAmis>(`/compliance/amis?year=${year}`),
+
+  listCdeObligations: () => request<CdeObligationsResponse>("/cde-obligations"),
+  setCdeObligationOccurrence: (obligationId: string, periodEnd: string, done: boolean, note?: string | null) =>
+    request<{ ok: true }>(`/cde-obligations/${obligationId}/occurrences/${periodEnd.slice(0, 10)}`, {
+      method: "PUT",
+      body: JSON.stringify({ done, note: note ?? null }),
+    }),
+  addStandardCdeObligations: (organizationId: string) =>
+    request<{ created: string[] }>("/cde-obligations/standard", { method: "POST", body: JSON.stringify({ organizationId }) }),
+  createCdeObligation: (data: {
+    organizationId: string;
+    allocationId?: string | null;
+    kind: CdeObligationKind;
+    title: string;
+    frequencyMonths: number;
+    dueOffsetDays: number;
+    startDate: string;
+    ownerLabel?: string | null;
+    basis?: string | null;
+  }) => request<{ id: string }>("/cde-obligations", { method: "POST", body: JSON.stringify(data) }),
+  setCdeObligationActive: (obligationId: string, active: boolean) =>
+    request<{ id: string }>(`/cde-obligations/${obligationId}`, { method: "PATCH", body: JSON.stringify({ active }) }),
+  setFiscalYearEnd: (organizationId: string, month: number, day: number) =>
+    request<{ id: string }>(`/cde-obligations/organizations/${organizationId}/fiscal-year-end`, {
+      method: "PUT",
+      body: JSON.stringify({ month, day }),
+    }),
 
   listAllocations: () => request<AllocationDetail[]>("/allocations"),
   createAllocation: (data: {

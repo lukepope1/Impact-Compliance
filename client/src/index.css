@@ -1175,3 +1175,7 @@ tr.row-planned td { background: var(--bg); }
 .qei-steps li.is-done strong { color: var(--text-muted); }
 .qei-step-body { flex: 1; min-width: 0; }
 .qei-step-body .btn-row:empty { display: none; }
+
+/* CDE obligations */
+.oblig-org { border-top: 1px solid var(--border, #e5e7eb); padding-top: 12px; margin-top: 12px; }
+.btn-link { background: none; border: none; padding: 0 0 0 8px; color: var(--primary, #2563eb); cursor: pointer; font: inherit; text-decoration: underline; }

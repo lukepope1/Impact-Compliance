@@ -93,10 +93,32 @@ planned sub-CDE, commitment targets and flags, recorded tests and one prepayment
 on both seed paths and **no-ops once any allocation exists**, so it never touches real
 records.
 
+## CDE-level obligations
+
+Obligations that belong to the CDE or one of its allocations rather than a deal: advisory
+board meetings, the annual AMIS report, the financial statement audit, investor reporting.
+They are on the Compliance Overview (`#cde-obligations`) and on the calendar's CDE level.
+
+- **Rules, not rows.** A `CdeObligation` stores how often (`frequencyMonths`) and how long
+  after each period end it is due (`dueOffsetDays`). Periods are aligned to the CDE's fiscal
+  year end (`Organization.fiscalYearEndMonth/Day`, default Dec 31); changing the FYE
+  recalculates every deadline. Logic: `server/src/lib/cdeObligations.ts`.
+- **Only completions are stored** (`CdeObligationCompletion`, one per rule and period end).
+  An unrecorded past period stays overdue however old it is, and feeds the Overview's risk
+  watch. The audit rule also drives the "Financial statement audit" panel.
+- **Standard templates** ("Add standard obligations") are starting points labelled
+  *template — confirm*: confirm each timing against the CDE's own policy and agreements.
+  Investor reporting is created per allocation.
+- **Access**: the CDE edits its own; Impact admins edit any; QALICBs see nothing.
+- API: `/api/cde-obligations` (list, create, `PATCH` active, `/standard`,
+  `PUT /:id/occurrences/:periodEnd`, `PUT /organizations/:id/fiscal-year-end`).
+- Demo seed: `server/prisma/demoObligations.ts` (no-op once any rule exists); it leaves the
+  6/30/2026 advisory board meeting unrecorded as the overdue example.
+
 ## Not built yet
 
 - Deleting allocations, sub-CDEs, QEIs or payments (only create and edit).
-- CDE-level obligations (advisory board, audit, annual report), so the calendar's CDE
-  level stays disabled.
+- Attaching files (e.g. board minutes) to an obligation completion; the note records where it
+  is filed. Editing an obligation rule's timing after creation (deactivate and re-add).
 - Linking reinvestment to marketplace projects.
 - The Institution Level Report.

@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma";
 import { validateTlr } from "../lib/tlrValidation";
 import { PROJECT_NUMBER_FIELD } from "../lib/tlrScope";
 import { creditSchedule, reinvestmentWindow, testDates } from "../lib/allocationMetrics";
+import { obligationOccurrences } from "./cdeObligations";
 
 /**
  * Portfolio-level data for the Compliance area (Overview, Projects, AMIS Reporting,
@@ -250,6 +251,7 @@ complianceRouter.get("/calendar", async (req, res) => {
       ];
     }),
     ...(await allocationEvents(req, from, to, now)),
+    ...(await obligationEvents(req, from, to, now)),
   ].sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0));
 
   res.json({ from, to, events });
@@ -334,6 +336,30 @@ async function allocationEvents(req: Request, from: Date, to: Date, now: Date) {
 }
 
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
+
+/** CDE- and allocation-level obligation occurrences falling in the window. */
+async function obligationEvents(req: Request, from: Date, to: Date, now: Date) {
+  const rules = await obligationOccurrences(req, from, to, now);
+  return rules.flatMap((r) =>
+    r.occurrences
+      .filter((o) => o.dueDate >= from && o.dueDate <= to)
+      .map((o) => ({
+        id: `oblig:${r.id}:${o.periodEnd.toISOString().slice(0, 10)}`,
+        kind: "obligation" as const,
+        level: r.level,
+        date: o.dueDate,
+        title: r.title,
+        dealId: null as string | null,
+        dealName: r.organization.name,
+        status: o.status,
+        owner: r.ownerLabel,
+        rule: { cadence: r.timing, category: r.basis ?? "CDE obligation", dueRule: {} },
+        instanceId: null as string | null,
+        obligationId: r.id,
+        periodEnd: o.periodEnd,
+      }))
+  );
+}
 
 /**
  * The document checklist: one row per deal, one column per requirement, for a reporting
