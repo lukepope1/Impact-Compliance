@@ -561,6 +561,29 @@ export interface SubCdeRow {
   testsMissing: string[];
   repayments: { qliciCode: string; paymentDate: string; principal: number; deadline: string; daysLeft: number; exempt: boolean }[];
   form8874aOutstanding: { qeiId: string; qeiDate: string }[];
+  checklist: QeiChecklistStep[] | null;
+  checklistQeiId: string | null;
+  plannedQeiId: string | null;
+}
+
+export interface QeiChecklistStep {
+  key: "form_entity" | "certification" | "sub_allocation" | "project_match" | "closing" | "form_8874a";
+  label: string;
+  detail: string;
+  source: "manual" | "record";
+  done: boolean;
+  completedOn: string | null;
+  dueDate: string | null;
+  overdue: boolean;
+  note: string | null;
+}
+
+export interface PlannedCommitmentGuidance {
+  label: string;
+  targetPercent: number;
+  estimatedQlici: number;
+  neededFromThisDeal: number;
+  achievable: boolean;
 }
 
 export interface AllocationDetail {
@@ -583,6 +606,8 @@ export interface AllocationDetail {
   creditsTotal: number;
   upcomingCredits: CreditDateRow[];
   commitments: AllocationCommitmentRow[];
+  /** Per planned sub-CDE id: what its project must look like for lagging commitments to be met. */
+  guidance: Record<string, PlannedCommitmentGuidance[]>;
   subCdes: SubCdeRow[];
   threshold: number;
 }
@@ -907,6 +932,15 @@ export const api = {
     request<{ id: string }>(`/allocations/sub-cdes/${subCdeId}/qeis`, { method: "POST", body: JSON.stringify(data) }),
   markForm8874aSent: (qeiId: string, sentOn: string) =>
     request<{ id: string }>(`/allocations/qeis/${qeiId}`, { method: "PATCH", body: JSON.stringify({ form8874aSentAt: sentOn }) }),
+  updateSubCde: (subCdeId: string, data: { certificationDate?: string | null; cdeParticipationId?: string | null; legalName?: string | null }) =>
+    request<{ id: string }>(`/allocations/sub-cdes/${subCdeId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  setChecklistStep: (subCdeId: string, step: "form_entity" | "sub_allocation", done: boolean, completedOn?: string) =>
+    request<{ ok: true }>(`/allocations/sub-cdes/${subCdeId}/checklist/${step}`, {
+      method: "PUT",
+      body: JSON.stringify({ done, completedOn }),
+    }),
+  closeQei: (qeiId: string, data: { qeiDate: string; amount: number }) =>
+    request<{ id: string }>(`/allocations/qeis/${qeiId}/close`, { method: "POST", body: JSON.stringify(data) }),
   recordSubstantiallyAllTest: (subCdeId: string, testDate: string) =>
     request<{ id: string }>(`/allocations/sub-cdes/${subCdeId}/tests`, { method: "POST", body: JSON.stringify({ testDate }) }),
   recordQliciPayment: (data: { qliciId: string; paymentDate: string; principal: number; interest: number; note?: string | null }) =>

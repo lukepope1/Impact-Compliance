@@ -9,6 +9,7 @@ import {
 } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { fmtDate, fmtMillions, fmtMonthYear, type CompliancePortal } from "./complianceShared";
+import QeiChecklist from "./QeiChecklist";
 
 /**
  * Allocations & QEIs (concept screen 4).
@@ -154,6 +155,22 @@ function AllocationView({
       </div>
 
       {panel === "subcde" && <SubCdeForm allocationId={a.id} onSave={act} onCancel={() => setPanel("none")} />}
+
+      {/* Shown for a planned QEI, and for a closed one until its Form 8874-A goes out. */}
+      {a.subCdes
+        .filter((s) => s.checklist)
+        .map((s) => (
+          <QeiChecklist
+            key={s.id}
+            sub={s}
+            allocationId={a.id}
+            guidance={a.guidance[s.id] ?? []}
+            // act() reloads the allocation and shows the message; the step's own call has
+            // already happened by the time these run.
+            onChanged={(message) => act(async () => undefined, message)}
+            onError={(message) => act(() => Promise.reject(new Error(message)), "")}
+          />
+        ))}
 
       <div className="split">
         <div className="split-main">

@@ -1582,8 +1582,9 @@ model SubCde {
   createdAt           DateTime          @default(now()) @map("created_at")
   updatedAt           DateTime          @updatedAt @map("updated_at")
 
-  qeis   Qei[]
-  tests  SubstantiallyAllTest[]
+  qeis       Qei[]
+  tests      SubstantiallyAllTest[]
+  checklist  SubCdeChecklistItem[]
 
   @@unique([allocationId, code])
   @@map("sub_cdes")
@@ -1639,4 +1640,26 @@ model QliciPayment {
 
   @@index([qliciId, paymentDate])
   @@map("qlici_payments")
+}
+
+// Steps of the pre-QEI checklist that no other record captures, so they are ticked off by
+// hand. The other steps (certification, project match, QEI closing, Form 8874-A) are read
+// from the records that already hold them, so the checklist can't disagree with them.
+enum QeiChecklistStep {
+  form_entity
+  sub_allocation
+}
+
+model SubCdeChecklistItem {
+  id             String           @id @default(uuid())
+  subCdeId       String           @map("sub_cde_id")
+  subCde         SubCde           @relation(fields: [subCdeId], references: [id], onDelete: Cascade)
+  step           QeiChecklistStep
+  completedOn    DateTime         @map("completed_on") @db.Date
+  completedById  String?          @map("completed_by")
+  note           String?
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  @@unique([subCdeId, step])
+  @@map("sub_cde_checklist_items")
 }

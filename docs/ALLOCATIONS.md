@@ -14,6 +14,7 @@ deadlines on the Calendar.
 | `Qei` | A QEI into a sub-CDE. `isPlanned` until it closes. |
 | `SubstantiallyAllTest` | A recorded six-monthly test result. |
 | `QliciPayment` | The QLICI payment ledger (principal and interest). |
+| `SubCdeChecklistItem` | A hand-tracked step of the pre-QEI checklist. |
 
 **A sub-CDE is its own record**, linked one-to-one to a deal's `CdeParticipation`, rather
 than a field on the participation. A planned sub-CDE exists before its project does.
@@ -37,6 +38,31 @@ Pure functions, so they can be unit-tested without a database.
   a commitment's flags entered counts as unknown, not as a no.
 - **Reinvestment:** principal repaid opens a 12-month window, except in year 7.
 
+## Checklist before a planned QEI closes
+
+`qeiChecklist()` in `allocationMetrics.ts` builds six steps for a sub-CDE with a planned
+QEI, and keeps showing them after closing until Form 8874-A is sent.
+
+| Step | Done when | Due |
+|---|---|---|
+| Form the entity | Ticked off (`SubCdeChecklistItem`) | By the QEI date |
+| CDE certification | `SubCde.certificationDate` is set | By the QEI date |
+| Sub-allocation from the allocatee | Ticked off (`SubCdeChecklistItem`) | By the QEI date |
+| Match to a project | `SubCde.cdeParticipationId` is set | By the QEI date |
+| QEI and QLICI closing | The QEI's `isPlanned` is false | By the QEI date |
+| Form 8874-A to the investor | `Qei.form8874aSentAt` is set | 60 days after the QEI |
+
+Only the two hand-tracked steps can be ticked through the checklist endpoint. The other four
+are completed by updating their record, so the checklist can't disagree with it.
+
+Closing a planned QEI (`POST /qeis/:id/close`) is refused, with a `blockers` list, until the
+sub-CDE is certified and matched to a project, and if the QEI date is before certification.
+
+`plannedCommitmentGuidance()` adds, for each commitment behind target, how much of the
+planned deal's QLICI needs to qualify. The QLICI is estimated from the planned QEI at the
+allocation's current QLICI-to-QEI ratio (95% when nothing has closed). If even a fully
+qualifying project can't close the gap, it says so.
+
 ## API (`server/src/routes/allocations.ts`, mounted at `/api/allocations`)
 
 Access is by organization, not by deal. A CDE reads and writes its own allocations (both
@@ -54,6 +80,8 @@ QALICBs have no access.
 | `POST /sub-cdes/:id/qeis`, `PATCH /qeis/:id` | Add or edit a QEI (closing the first activates a planned sub-CDE) |
 | `POST /sub-cdes/:id/tests` | Record a test for a date from current records |
 | `POST /qlici-payments` | Add a payment; refuses repaying more than the original principal |
+| `PUT /sub-cdes/:id/checklist/:step` | Tick off or reopen `form_entity` or `sub_allocation` |
+| `POST /qeis/:id/close` | Close a planned QEI with its actual date and amount |
 
 `/api/compliance/calendar` also returns allocation-derived deadlines: credit dates, test
 dates, reinvestment deadlines, Form 8874-A (60 days after a QEI) and planned QEIs.
@@ -70,6 +98,5 @@ records.
 - Deleting allocations, sub-CDEs, QEIs or payments (only create and edit).
 - CDE-level obligations (advisory board, audit, annual report), so the calendar's CDE
   level stays disabled.
-- Checklist before a planned QEI closes (certification, sub-allocation, closing).
 - Linking reinvestment to marketplace projects.
 - The Institution Level Report.

@@ -159,3 +159,137 @@ export function reinvestmentWindow(paymentDate: Date, principal: number, qeiDate
   const exempt = qeiDate ? paymentDate >= addYears(qeiDate, COMPLIANCE_YEARS - 1) : false;
   return { paymentDate, principal, deadline, daysLeft: Math.ceil((deadline.getTime() - now.getTime()) / DAY), exempt };
 }
+
+// ---------- Checklist before a planned QEI closes ----------
+
+export type ChecklistStepKey = "form_entity" | "certification" | "sub_allocation" | "project_match" | "closing" | "form_8874a";
+
+export interface ChecklistStep {
+  key: ChecklistStepKey;
+  label: string;
+  detail: string;
+  /** "manual" steps are ticked off; "record" steps are done when the record they read from is. */
+  source: "manual" | "record";
+  done: boolean;
+  completedOn: Date | null;
+  dueDate: Date | null;
+  overdue: boolean;
+  note: string | null;
+}
+
+interface ChecklistInput {
+  legalName: string | null;
+  certificationDate: Date | null;
+  cdeParticipationId: string | null;
+  manual: { step: "form_entity" | "sub_allocation"; completedOn: Date; note: string | null }[];
+  /** The planned QEI, or the first closed one while its Form 8874-A is still outstanding. */
+  qei: { qeiDate: Date; isPlanned: boolean; form8874aSentAt: Date | null } | null;
+}
+
+/**
+ * The steps between deciding on a new sub-CDE and finishing its QEI paperwork, in order.
+ * Everything up to closing is due by the QEI date; Form 8874-A is due 60 days after it.
+ */
+export function qeiChecklist(input: ChecklistInput, now = new Date()): ChecklistStep[] {
+  const manual = (step: "form_entity" | "sub_allocation") => input.manual.find((m) => m.step === step);
+  const qeiDate = input.qei?.qeiDate ?? null;
+  const closed = Boolean(input.qei && !input.qei.isPlanned);
+  const formDue = qeiDate ? new Date(qeiDate.getTime() + 60 * DAY) : null;
+
+  const step = (s: Omit<ChecklistStep, "overdue">): ChecklistStep => ({
+    ...s,
+    overdue: !s.done && Boolean(s.dueDate && s.dueDate < now),
+  });
+
+  const entity = manual("form_entity");
+  const subAlloc = manual("sub_allocation");
+  return [
+    step({
+      key: "form_entity",
+      label: "Form the entity",
+      detail: input.legalName ? `Sub-CDE legal entity: ${input.legalName}` : "Form the sub-CDE legal entity.",
+      source: "manual",
+      done: Boolean(entity),
+      completedOn: entity?.completedOn ?? null,
+      dueDate: qeiDate,
+      note: entity?.note ?? null,
+    }),
+    step({
+      key: "certification",
+      label: "CDE certification",
+      detail: "The sub-CDE must be certified by the CDFI Fund before it can receive the QEI.",
+      source: "record",
+      done: Boolean(input.certificationDate),
+      completedOn: input.certificationDate,
+      dueDate: qeiDate,
+      note: null,
+    }),
+    step({
+      key: "sub_allocation",
+      label: "Sub-allocation from the allocatee",
+      detail: "Sub-allocation agreement transferring allocation authority to the sub-CDE.",
+      source: "manual",
+      done: Boolean(subAlloc),
+      completedOn: subAlloc?.completedOn ?? null,
+      dueDate: qeiDate,
+      note: subAlloc?.note ?? null,
+    }),
+    step({
+      key: "project_match",
+      label: "Match to a project",
+      detail: "Link the sub-CDE to the deal its QLICI will fund.",
+      source: "record",
+      done: Boolean(input.cdeParticipationId),
+      completedOn: null,
+      dueDate: qeiDate,
+      note: null,
+    }),
+    step({
+      key: "closing",
+      label: "QEI and QLICI closing",
+      detail: "Close the QEI from the investor and the QLICI to the QALICB.",
+      source: "record",
+      done: closed,
+      completedOn: closed ? qeiDate : null,
+      dueDate: qeiDate,
+      note: null,
+    }),
+    step({
+      key: "form_8874a",
+      label: "Form 8874-A to the investor",
+      detail: "Within 60 days of the QEI.",
+      source: "record",
+      done: Boolean(input.qei?.form8874aSentAt),
+      completedOn: input.qei?.form8874aSentAt ?? null,
+      // Only meaningful once the QEI has actually happened.
+      dueDate: closed ? formDue : null,
+      note: null,
+    }),
+  ];
+}
+
+/**
+ * How a planned sub-CDE's project needs to qualify for a behind-target commitment to be met
+ * after it closes. The planned QLICI is estimated from the planned QEI at the allocation's
+ * current QLICI-to-QEI ratio (95% when nothing has closed yet).
+ */
+export function plannedCommitmentGuidance(
+  commitments: { label: string; targetPercent: number; qualifyingDollars: number; totalDollars: number; met: boolean }[],
+  plannedQei: number,
+  qliciToQeiRatio: number | null
+) {
+  const estimatedQlici = Math.round(plannedQei * (qliciToQeiRatio ?? 0.95));
+  return commitments
+    .filter((c) => !c.met)
+    .map((c) => {
+      const needed = Math.max(0, (c.targetPercent / 100) * (c.totalDollars + estimatedQlici) - c.qualifyingDollars);
+      return {
+        label: c.label,
+        targetPercent: c.targetPercent,
+        estimatedQlici,
+        neededFromThisDeal: Math.round(needed),
+        // If even a fully qualifying project can't close the gap, say so rather than imply it can.
+        achievable: needed <= estimatedQlici,
+      };
+    });
+}

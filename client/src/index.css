@@ -1151,3 +1151,27 @@ tr.row-planned td { background: var(--bg); }
 /* Calendar events tinted by level, matching the level tags. */
 .cal-event.lv-sub_cde { background: var(--info-bg); border-color: #c6dbf3; }
 .cal-event.lv-allocation { background: var(--danger-bg); border-color: #f3c9c6; }
+
+/* ---------- Pre-QEI checklist ---------- */
+
+.checklist-card { border-top: 3px solid var(--warning); }
+.qei-steps { list-style: none; padding: 0; margin: 14px 0 0; }
+.qei-steps li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.qei-steps li:first-child { border-top: none; }
+.qei-step-mark {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: white;
+}
+.qei-steps li.is-done .qei-step-mark { background: var(--success); border-color: var(--success); }
+.qei-steps li.is-overdue .qei-step-mark { border-color: var(--danger); }
+.qei-steps li.is-done strong { color: var(--text-muted); }
+.qei-step-body { flex: 1; min-width: 0; }
+.qei-step-body .btn-row:empty { display: none; }

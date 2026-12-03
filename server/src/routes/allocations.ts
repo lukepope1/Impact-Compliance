@@ -10,6 +10,8 @@ import {
   commitmentPosition,
   compliancePeriod,
   creditSchedule,
+  plannedCommitmentGuidance,
+  qeiChecklist,
   reinvestmentWindow,
   shortfall,
   substantiallyAllPercent,
@@ -77,6 +79,7 @@ async function subCdeForWrite(req: Request, res: Response, subCdeId: string) {
 const SUB_CDE_INCLUDE = {
   qeis: { orderBy: { qeiDate: "asc" as const } },
   tests: { orderBy: { testDate: "asc" as const } },
+  checklist: true,
   cdeParticipation: {
     include: {
       deal: { select: { id: true, dealCode: true, legalName: true, projectName: true } },
@@ -128,6 +131,23 @@ function describeSubCde(s: LoadedSubCde, now: Date) {
     .flatMap((q) => q.payments.filter((p) => num(p.principal) > 0).map((p) => ({ qliciCode: q.qliciCode, ...p })))
     .map((p) => ({ qliciCode: p.qliciCode, ...reinvestmentWindow(p.paymentDate, num(p.principal), firstQei?.qeiDate ?? null, now) }));
   const dueTests = firstQei ? testDates(firstQei.qeiDate, now) : [];
+
+  // The checklist follows the planned QEI, or the first closed QEI until its Form 8874-A is
+  // sent — after that there is nothing left on it, so it is not shown.
+  const plannedQei = s.qeis.find((q) => q.isPlanned) ?? null;
+  const checklistQei = plannedQei ?? (firstQei && !firstQei.form8874aSentAt ? firstQei : null);
+  const checklist = checklistQei
+    ? qeiChecklist(
+        {
+          legalName: s.legalName,
+          certificationDate: s.certificationDate,
+          cdeParticipationId: s.cdeParticipationId,
+          manual: s.checklist.map((c) => ({ step: c.step, completedOn: c.completedOn, note: c.note })),
+          qei: { qeiDate: checklistQei.qeiDate, isPlanned: checklistQei.isPlanned, form8874aSentAt: checklistQei.form8874aSentAt },
+        },
+        now
+      )
+    : null;
   const recorded = new Set(s.tests.map((t) => t.testDate.toISOString().slice(0, 10)));
 
   return {
@@ -156,6 +176,9 @@ function describeSubCde(s: LoadedSubCde, now: Date) {
     testsMissing: dueTests.filter((d) => !recorded.has(d.toISOString().slice(0, 10))).map((d) => d.toISOString().slice(0, 10)),
     repayments,
     form8874aOutstanding: closedQeis.filter((q) => !q.form8874aSentAt).map((q) => ({ qeiId: q.id, qeiDate: q.qeiDate })),
+    checklist,
+    checklistQeiId: checklistQei?.id ?? null,
+    plannedQeiId: plannedQei?.id ?? null,
   };
 }
 
@@ -171,6 +194,13 @@ async function loadAllocation(id: string) {
 }
 
 async function describeAllocation(a: NonNullable<Awaited<ReturnType<typeof loadAllocation>>>, now = new Date()) {
+  const d = await describeAllocationBase(a, now);
+  const issued = d.subCdes.filter((s) => !s.planned).reduce((sum, s) => sum + s.qeiAmount, 0);
+  const closedQlici = d.subCdes.filter((s) => !s.planned).reduce((sum, s) => sum + s.qliciOriginal, 0);
+  return withGuidance(d, issued > 0 ? closedQlici / issued : null);
+}
+
+async function describeAllocationBase(a: NonNullable<Awaited<ReturnType<typeof loadAllocation>>>, now = new Date()) {
   const subCdes = a.subCdes.map((s) => describeSubCde(s, now));
   const dealIds = subCdes.map((s) => s.deal?.id).filter((x): x is string => Boolean(x));
   const flags = await commitmentFlags(dealIds);
@@ -204,6 +234,8 @@ async function describeAllocation(a: NonNullable<Awaited<ReturnType<typeof loadA
       .filter((c) => !c.allowed)
       .sort((x, y) => x.date.getTime() - y.date.getTime())
       .slice(0, 6),
+    // Filled in below, once the commitment positions are known.
+    guidance: {} as Record<string, ReturnType<typeof plannedCommitmentGuidance>>,
     commitments: a.commitments.map((c) => {
       const target = num(c.targetPercent);
       const pos = commitmentPosition(c.metric, base);
@@ -221,6 +253,14 @@ async function describeAllocation(a: NonNullable<Awaited<ReturnType<typeof loadA
     subCdes,
     threshold: SUBSTANTIALLY_ALL_THRESHOLD,
   };
+}
+
+/** Adds, to each planned sub-CDE, what its project must look like for lagging commitments to be met. */
+function withGuidance<T extends Awaited<ReturnType<typeof describeAllocationBase>>>(d: T, qliciRatio: number | null): T {
+  for (const s of d.subCdes.filter((x) => x.planned)) {
+    d.guidance[s.id] = plannedCommitmentGuidance(d.commitments, s.qeiAmount, qliciRatio);
+  }
+  return d;
 }
 
 allocationsRouter.get("/", async (req, res) => {
@@ -570,4 +610,92 @@ allocationsRouter.get("/:id/linkable-deals", async (req, res) => {
     include: { deal: { select: { id: true, dealCode: true, legalName: true, projectName: true } } },
   });
   res.json(rows.map((r) => ({ cdeParticipationId: r.id, deal: r.deal, subCdeName: r.subCdeName })));
+});
+
+const checklistStepSchema = z.object({
+  done: z.boolean(),
+  completedOn: dateish.optional(),
+  note: z.string().max(500).nullish(),
+});
+
+/**
+ * Ticks off, or reopens, one of the hand-tracked checklist steps. The record-backed steps
+ * (certification, project match, closing, Form 8874-A) are completed by updating the record
+ * itself, so they can't be ticked here and drift from it.
+ */
+allocationsRouter.put("/sub-cdes/:subCdeId/checklist/:step", async (req, res) => {
+  const step = req.params.step;
+  if (step !== "form_entity" && step !== "sub_allocation") {
+    return res.status(400).json({ error: "That step is completed by updating its record, not ticked off." });
+  }
+  const sub = await subCdeForWrite(req, res, req.params.subCdeId);
+  if (!sub) return;
+  const parsed = checklistStepSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+
+  if (!parsed.data.done) {
+    await prisma.subCdeChecklistItem.deleteMany({ where: { subCdeId: sub.id, step } });
+  } else {
+    const completedOn = parsed.data.completedOn ? new Date(parsed.data.completedOn) : new Date();
+    await prisma.subCdeChecklistItem.upsert({
+      where: { subCdeId_step: { subCdeId: sub.id, step } },
+      create: { subCdeId: sub.id, step, completedOn, completedById: req.user!.id, note: parsed.data.note ?? null },
+      update: { completedOn, completedById: req.user!.id, note: parsed.data.note ?? null },
+    });
+  }
+  await recordAuditEvent(req, {
+    objectType: "sub_cde",
+    objectId: sub.id,
+    action: parsed.data.done ? "checklist_complete" : "checklist_reopen",
+    afterData: { subCde: sub.code, step },
+  });
+  res.json({ ok: true });
+});
+
+const closeQeiSchema = z.object({
+  qeiDate: dateish,
+  amount: money.positive(),
+  investorName: z.string().trim().max(200).nullish(),
+});
+
+/**
+ * Closes a planned QEI with what actually happened. Refused until the sub-CDE is certified
+ * and matched to a project: a QEI into an uncertified sub-CDE doesn't qualify, and one with
+ * no project has nowhere for the QLICI to go.
+ */
+allocationsRouter.post("/qeis/:qeiId/close", async (req, res) => {
+  const qei = await prisma.qei.findUnique({ where: { id: req.params.qeiId } });
+  if (!qei) return res.status(404).json({ error: "QEI not found" });
+  if (!qei.isPlanned) return res.status(400).json({ error: "That QEI has already closed." });
+  const sub = await subCdeForWrite(req, res, qei.subCdeId);
+  if (!sub) return;
+  const parsed = closeQeiSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+
+  const blockers: string[] = [];
+  if (!sub.certificationDate) blockers.push("The sub-CDE has no CDE certification date.");
+  if (!sub.cdeParticipationId) blockers.push("The sub-CDE isn't matched to a project yet.");
+  if (sub.certificationDate && sub.certificationDate > new Date(parsed.data.qeiDate)) {
+    blockers.push("The QEI date is before the sub-CDE's certification date.");
+  }
+  if (blockers.length) return res.status(422).json({ error: "The QEI can't close yet", blockers });
+
+  const updated = await prisma.qei.update({
+    where: { id: qei.id },
+    data: {
+      isPlanned: false,
+      qeiDate: new Date(parsed.data.qeiDate),
+      amount: parsed.data.amount,
+      investorName: parsed.data.investorName ?? qei.investorName,
+    },
+  });
+  if (sub.status === "planned") await prisma.subCde.update({ where: { id: sub.id }, data: { status: "active" } });
+  await recordAuditEvent(req, {
+    objectType: "qei",
+    objectId: qei.id,
+    action: "close",
+    beforeData: { qeiDate: qei.qeiDate, amount: qei.amount.toString(), planned: true },
+    afterData: { qeiDate: parsed.data.qeiDate, amount: parsed.data.amount, subCde: sub.code },
+  });
+  res.json(updated);
 });
