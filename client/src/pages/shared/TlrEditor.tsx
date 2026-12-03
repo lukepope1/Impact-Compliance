@@ -604,6 +604,8 @@ function Disbursements({
 }) {
   const [qliciId, setQliciId] = useState(data.qlicis[0]?.id ?? "");
   const [qeiName, setQeiName] = useState("");
+  const [sourceType, setSourceType] = useState<"qei" | "rqi" | "other">("qei");
+  const [allocationAmis, setAllocationAmis] = useState("");
   const [date, setDate] = useState("");
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -617,14 +619,16 @@ function Disbursements({
     try {
       const created = await api.createTlrDisbursement(dealId, {
         qliciId,
-        qeiName: qeiName.trim() || null,
+        qeiName: sourceType === "qei" ? qeiName.trim() || null : null,
         disbursementDate: date || null,
         sourceAmount: amount.trim() === "" ? null : Number(amount),
         isRevolving: false,
-        amisNumber: null,
+        sourceType,
+        amisNumber: sourceType === "rqi" ? allocationAmis.trim() || null : null,
       });
       onChange([...data.disbursements, created]);
       setQeiName("");
+      setAllocationAmis("");
       setDate("");
       setAmount("");
     } catch (err) {
@@ -658,10 +662,11 @@ function Disbursements({
           <thead>
             <tr>
               <th>Note</th>
+              <th>Source</th>
               <th>QEI</th>
               <th>Date</th>
               <th>Amount</th>
-              <th>AMIS number</th>
+              <th title="Reported only for an RQI draw (TLR guidance p.133)">Allocation AMIS No.</th>
               <th></th>
             </tr>
           </thead>
@@ -669,10 +674,11 @@ function Disbursements({
             {data.disbursements.map((d) => (
               <tr key={d.id}>
                 <td className="cell-code">{codeOf(d.qliciId)}</td>
+                <td>{d.sourceType ? SOURCE_LABEL[d.sourceType] : <span className="c-danger">Not set</span>}</td>
                 <td>{d.qeiName ?? "—"}</td>
                 <td>{d.disbursementDate?.slice(0, 10) ?? "—"}</td>
                 <td>{d.sourceAmount === null ? "—" : d.sourceAmount.toLocaleString("en-US", { style: "currency", currency: "USD" })}</td>
-                <td className="muted text-sm">{d.amisNumber ?? "Not yet in AMIS"}</td>
+                <td className="text-sm">{d.sourceType === "rqi" ? d.amisNumber ?? <span className="c-danger">Required</span> : <span className="muted">—</span>}</td>
                 <td>
                   <button className="btn-secondary" onClick={() => remove(d.id)}>
                     Remove
@@ -682,7 +688,7 @@ function Disbursements({
             ))}
             {data.disbursements.length === 0 && (
               <tr>
-                <td className="state-cell" colSpan={6}>
+                <td className="state-cell" colSpan={7}>
                   No disbursements recorded.
                 </td>
               </tr>
@@ -703,9 +709,25 @@ function Disbursements({
             </select>
           </div>
           <div className="field">
-            <label className="field-label" htmlFor="d-qei">QEI</label>
-            <input id="d-qei" placeholder="QEI00014512" value={qeiName} onChange={(e) => setQeiName(e.target.value)} />
+            <label className="field-label" htmlFor="d-source">Loan source type</label>
+            <select id="d-source" value={sourceType} onChange={(e) => setSourceType(e.target.value as typeof sourceType)}>
+              <option value="qei">QEI</option>
+              <option value="rqi">RQI (repaid QEI proceeds)</option>
+              <option value="other">Other (non-NMTC funds)</option>
+            </select>
           </div>
+          {sourceType === "qei" && (
+            <div className="field">
+              <label className="field-label" htmlFor="d-qei">QEI</label>
+              <input id="d-qei" placeholder="QEI00014512" value={qeiName} onChange={(e) => setQeiName(e.target.value)} />
+            </div>
+          )}
+          {sourceType === "rqi" && (
+            <div className="field">
+              <label className="field-label" htmlFor="d-amis">Allocation AMIS Number</label>
+              <input id="d-amis" value={allocationAmis} onChange={(e) => setAllocationAmis(e.target.value)} />
+            </div>
+          )}
           <div className="field">
             <label className="field-label" htmlFor="d-date">Date</label>
             <input id="d-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -720,3 +742,5 @@ function Disbursements({
     </>
   );
 }
+
+const SOURCE_LABEL: Record<"qei" | "rqi" | "other", string> = { qei: "QEI", rqi: "RQI", other: "Other" };

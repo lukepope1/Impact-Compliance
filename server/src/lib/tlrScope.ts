@@ -24,11 +24,11 @@ export const TLR_OBJECT_SCOPE: Record<string, TlrScope> = {
 };
 
 /**
- * Columns AMIS owns rather than the filer. "Result" is the outcome AMIS writes back after
- * an upload, and "AMIS Number" and "Record Type of New Record" are its own record
- * identifiers. They stay in the catalog, because the catalog describes the report and an
- * export still has to emit these columns — but offering them as form fields would invite
- * someone to type a value AMIS overwrites.
+ * Columns that aren't free-text fields on the entry form. "Result" is the outcome AMIS
+ * writes back after an upload. On the disbursement sheet, "Record Type of New Record" (the
+ * Loan Source Type) and "AMIS Number" (the Allocation's, for an RQI draw) come from the draw
+ * record itself (TLR guidance May 2026, p.133), so they're entered on the Disbursements tab.
+ * All stay in the catalog, because an export still has to emit these columns.
  */
 const AMIS_MANAGED = /^(result|amis number|record type of new record)$/i;
 

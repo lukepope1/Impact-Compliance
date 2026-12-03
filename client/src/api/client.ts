@@ -422,6 +422,9 @@ export interface TlrDisbursementRow {
   disbursementDate: string | null;
   sourceAmount: number | null;
   isRevolving: boolean;
+  /** Loan Source Type, exported as "Record Type of New Record". */
+  sourceType: "qei" | "rqi" | "other" | null;
+  /** The Allocation's AMIS Number; only for an RQI draw. */
   amisNumber: string | null;
 }
 
@@ -773,7 +776,6 @@ export interface IlrDetail {
 
 export interface TlrAmisIds {
   qlicis: { id: string; qliciCode: string; amisProjectNumber: string | null }[];
-  disbursements: { id: string; qliciCode: string; date: string | null; amount: number | null; qeiName: string | null; amisNumber: string | null }[];
   filings: { id: string; source: string; fileName: string | null; recordedAt: string; recordedBy: string | null; errorCount: number; idsRecorded: number; results: TlrAmisResultRow[] }[];
 }
 export interface TlrAmisResultRow { sheet: string; row: number; ref: string; result: string; ok: boolean }
@@ -783,7 +785,6 @@ export interface TlrAmisResultsPreview {
   fileName: string | null;
   projectNumber: string | null;
   notes: { qliciId: string; qliciCode: string; transactionId: string; tlrpNumber: string; current: string | null; change: IdChange }[];
-  disbursements: { disbursementId: string; qliciCode: string; date: string | null; amount: number | null; amisNumber: string; current: string | null; change: IdChange }[];
   results: TlrAmisResultRow[];
   unmatched: { sheet: string; row: number; reason: string }[];
   otherProjectRows: number;
@@ -1197,7 +1198,7 @@ export const api = {
   saveTlrAmisIds: (
     dealId: string,
     year: number,
-    body: { qlicis: { id: string; amisProjectNumber: string | null }[]; disbursements: { id: string; amisNumber: string | null }[] }
+    body: { qlicis: { id: string; amisProjectNumber: string | null }[] }
   ) => request<{ ok: true; changed: number }>(`/deals/${dealId}/tlr/amis-ids/${year}`, { method: "PUT", body: JSON.stringify(body) }),
   getTlrSignOff: (dealId: string, year: number) => request<TlrSignOffStatus>(`/deals/${dealId}/tlr/signoff/${year}`),
   signOffTlr: (dealId: string, year: number, note: string | null) =>

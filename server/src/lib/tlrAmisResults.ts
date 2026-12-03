@@ -28,7 +28,6 @@ export interface AmisResultsPreview {
   fileName: string | null;
   projectNumber: string | null;
   notes: { qliciId: string; qliciCode: string; transactionId: string; tlrpNumber: string; current: string | null; change: "new" | "same" | "conflict" }[];
-  disbursements: { disbursementId: string; qliciCode: string; date: string | null; amount: number | null; amisNumber: string; current: string | null; change: "new" | "same" | "conflict" }[];
   results: ResultRow[];
   unmatched: { sheet: string; row: number; reason: string }[];
   otherProjectRows: number;
@@ -85,7 +84,7 @@ export async function previewAmisResults(dealId: string, year: number, file: Buf
     qliciByTxn.set(norm(entered ? valueText(entered) : q.qliciCode), q);
   }
 
-  const preview: AmisResultsPreview = { fileName, projectNumber, notes: [], disbursements: [], results: [], unmatched: [], otherProjectRows: 0 };
+  const preview: AmisResultsPreview = { fileName, projectNumber, notes: [], results: [], unmatched: [], otherProjectRows: 0 };
   const recognised = sheets.map((s) => ({ s, o: identify(s) })).filter((x) => x.o);
   if (recognised.length === 0) throw new Error("None of the sheets look like TLR sheets (project, address, note, disbursement). Upload the workbook AMIS returned.");
 
@@ -125,25 +124,10 @@ export async function previewAmisResults(dealId: string, year: number, file: Buf
         return;
       }
 
-      // Disbursement: the note's draws with the same date and amount.
-      const date = toIsoDate(at(row, "Disbursement Date"));
-      const amountText = at(row, "Source Amount").replace(/[$,]/g, "");
-      const amount = amountText ? Number(amountText) : null;
-      record(`Draw ${txn} ${date ?? ""}`.trim());
-      const amisNumber = at(row, "AMIS Number");
-      if (!amisNumber) return;
-      const candidates = disbursements.filter(
-        (d) =>
-          d.qliciId === q.id &&
-          (d.disbursementDate?.toISOString().slice(0, 10) ?? null) === date &&
-          (amount === null ? d.sourceAmount === null : d.sourceAmount !== null && Math.abs(Number(d.sourceAmount) - amount) < 0.01)
-      );
-      if (candidates.length !== 1) {
-        preview.unmatched.push({ sheet: s.name, row: rowNo, reason: candidates.length === 0 ? `No draw on note ${txn} dated ${date ?? "(none)"} for ${amount ?? "(no amount)"}.` : `${candidates.length} draws on note ${txn} share that date and amount, so AMIS Number ${amisNumber} can't be placed. Enter it by hand.` });
-        return;
-      }
-      const d = candidates[0];
-      preview.disbursements.push({ disbursementId: d.id, qliciCode: q.qliciCode, date, amount, amisNumber, current: d.amisNumber, change: !d.amisNumber ? "new" : d.amisNumber === amisNumber ? "same" : "conflict" });
+      // Disbursement rows only report their Result. Their "AMIS Number" column is the
+      // Allocation's AMIS Number (TLR guidance p.133), not an identifier for the draw, and
+      // draw records can't be updated once filed, so there is nothing to carry forward.
+      record(`Draw ${txn} ${toIsoDate(at(row, "Disbursement Date")) ?? ""}`.trim());
     });
   }
   return preview;

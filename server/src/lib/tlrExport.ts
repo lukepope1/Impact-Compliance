@@ -163,11 +163,14 @@ export async function buildTlrExport(dealId: string, year: number): Promise<TlrE
             case "Revolving Loan":
               return formatBoolean(d.isRevolving, f.observed);
             case "AMIS Number":
-              return d.amisNumber;
+              // The Allocation's AMIS Number, reported only for an RQI draw (guidance p.133).
+              return d.sourceType === "rqi" ? d.amisNumber : null;
+            case "Record Type of New Record":
+              // The Loan Source Type (guidance p.133).
+              return d.sourceType ? ({ qei: "QEI", rqi: "RQI", other: "Other" } as const)[d.sourceType] : null;
             default:
-              // "Result" and "Record Type of New Record" are AMIS's own columns. Emitted
-              // as headers so the sheet has the shape AMIS expects, left empty because
-              // AMIS fills them.
+              // "Result" is AMIS's own column: emitted as a header so the sheet has the
+              // shape AMIS expects, left empty because AMIS fills it.
               return null;
           }
           })();

@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { api, ApiError, type TlrAmisIds as Ids, type TlrAmisResultsPreview } from "../../api/client";
 
 /**
- * After the workbook is uploaded, AMIS assigns each note a record number ("TLRP-…") and each
- * draw an AMIS Number, and reports a Result per row. This panel records them — read from the
- * workbook AMIS returns, or typed in — so next year's TLR updates those records rather than
- * creating duplicates. Identifiers belong to the note and the draw, not the year.
+ * After the workbook is uploaded, AMIS assigns each note a record number ("TLRP-…") and
+ * reports a Result per row. This panel records them — read from the workbook AMIS returns, or
+ * typed in — so next year's TLR updates those notes rather than creating duplicates. The
+ * identifier belongs to the note, not the year. Draws have no AMIS identifier to keep: their
+ * "AMIS Number" column is the Allocation's (TLR guidance p.133), and filed draws can't change.
  */
 export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; year: number; canEdit: boolean }) {
   const [ids, setIds] = useState<Ids | null>(null);
@@ -17,7 +18,6 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draftQ, setDraftQ] = useState<Record<string, string>>({});
-  const [draftD, setDraftD] = useState<Record<string, string>>({});
 
   const load = () => api.getTlrAmisIds(dealId, year).then(setIds).catch((e) => setError(String(e.message ?? e)));
   useEffect(() => {
@@ -52,7 +52,7 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
     if (!file) return;
     const p = await run(() => api.readTlrAmisResults(dealId, year, file, true));
     if (p) {
-      const recorded = p.notes.filter((n) => n.change === "new").length + p.disbursements.filter((d) => d.change === "new").length;
+      const recorded = p.notes.filter((n) => n.change === "new").length;
       setNotice(`Recorded ${recorded} new ${recorded === 1 ? "identifier" : "identifiers"} and ${p.results.length} row ${p.results.length === 1 ? "result" : "results"} from ${p.fileName ?? "the file"}.`);
       setPreview(null);
       setFile(null);
@@ -63,7 +63,6 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
   function startEditing() {
     if (!ids) return;
     setDraftQ(Object.fromEntries(ids.qlicis.map((q) => [q.id, q.amisProjectNumber ?? ""])));
-    setDraftD(Object.fromEntries(ids.disbursements.map((d) => [d.id, d.amisNumber ?? ""])));
     setEditing(true);
   }
 
@@ -72,7 +71,6 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
     const r = await run(() =>
       api.saveTlrAmisIds(dealId, year, {
         qlicis: ids.qlicis.map((q) => ({ id: q.id, amisProjectNumber: draftQ[q.id]?.trim() || null })),
-        disbursements: ids.disbursements.map((d) => ({ id: d.id, amisNumber: draftD[d.id]?.trim() || null })),
       })
     );
     if (r) {
@@ -86,9 +84,9 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
   // AMIS's row results come only from a returned workbook; a later hand entry doesn't clear them.
   const latest = ids.filings.find((f) => f.source === "workbook") ?? ids.filings[0] ?? null;
   const failed = latest?.results.filter((r) => !r.ok) ?? [];
-  const missing = ids.qlicis.filter((q) => !q.amisProjectNumber).length + ids.disbursements.filter((d) => !d.amisNumber).length;
-  const conflicts = preview ? [...preview.notes, ...preview.disbursements].filter((x) => x.change === "conflict").length : 0;
-  const newCount = preview ? [...preview.notes, ...preview.disbursements].filter((x) => x.change === "new").length : 0;
+  const missing = ids.qlicis.filter((q) => !q.amisProjectNumber).length;
+  const conflicts = preview ? preview.notes.filter((x) => x.change === "conflict").length : 0;
+  const newCount = preview ? preview.notes.filter((x) => x.change === "new").length : 0;
 
   return (
     <div className="card">
@@ -103,7 +101,7 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
         )}
       </div>
       <p className="text-sm muted">
-        After you upload the workbook, AMIS gives each note a record number (TLRP-…) and each draw an AMIS Number. Recording them here means next year's workbook updates those records instead of creating duplicates.
+        After you upload the workbook, AMIS gives each note a record number (TLRP-…). Recording it here means next year's workbook updates that note instead of creating a duplicate.
         {missing > 0 && ` ${missing} still blank.`}
       </p>
       {error && <div className="alert alert-error">{error}{blockers.length > 0 && <ul className="mb-0">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>}</div>}
@@ -133,7 +131,7 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
             {preview.results.some((r) => !r.ok) && <> (<span className="c-danger">{preview.results.filter((r) => !r.ok).length} not successful</span>)</>}
             {preview.otherProjectRows > 0 && `, ${preview.otherProjectRows} rows for other projects ignored`}.
           </p>
-          {preview.notes.length + preview.disbursements.length > 0 && (
+          {preview.notes.length > 0 && (
             <div className="table-wrap">
               <table>
                 <thead><tr><th>Record</th><th>AMIS ID in file</th><th>On file now</th><th></th></tr></thead>
@@ -144,14 +142,6 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
                       <td className="cell-code">{n.tlrpNumber}</td>
                       <td className="cell-code">{n.current ?? "—"}</td>
                       <td><ChangeBadge change={n.change} /></td>
-                    </tr>
-                  ))}
-                  {preview.disbursements.map((d) => (
-                    <tr key={d.disbursementId}>
-                      <td>Draw on {d.qliciCode} <span className="text-sm muted">{d.date ?? ""} {d.amount !== null ? `$${d.amount.toLocaleString("en-US")}` : ""}</span></td>
-                      <td className="cell-code">{d.amisNumber}</td>
-                      <td className="cell-code">{d.current ?? "—"}</td>
-                      <td><ChangeBadge change={d.change} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -173,7 +163,7 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
       )}
 
       <details className="mt-12" open={editing}>
-        <summary className="text-sm">Identifiers on file ({ids.qlicis.length} {ids.qlicis.length === 1 ? "note" : "notes"}, {ids.disbursements.length} {ids.disbursements.length === 1 ? "draw" : "draws"})</summary>
+        <summary className="text-sm">Identifiers on file ({ids.qlicis.length} {ids.qlicis.length === 1 ? "note" : "notes"})</summary>
         <div className="table-wrap mt-8">
           <table>
             <thead><tr><th>Record</th><th>AMIS ID</th></tr></thead>
@@ -184,13 +174,7 @@ export default function TlrAmisIds({ dealId, year, canEdit }: { dealId: string; 
                   <td>{editing ? <input value={draftQ[q.id] ?? ""} placeholder="TLRP-00000000" onChange={(e) => setDraftQ({ ...draftQ, [q.id]: e.target.value })} /> : <span className="cell-code">{q.amisProjectNumber ?? "—"}</span>}</td>
                 </tr>
               ))}
-              {ids.disbursements.map((d) => (
-                <tr key={d.id}>
-                  <td>Draw on {d.qliciCode} <span className="text-sm muted">{d.date ?? ""} {d.amount !== null ? `$${d.amount.toLocaleString("en-US")}` : ""} {d.qeiName ?? ""}</span></td>
-                  <td>{editing ? <input value={draftD[d.id] ?? ""} onChange={(e) => setDraftD({ ...draftD, [d.id]: e.target.value })} /> : <span className="cell-code">{d.amisNumber ?? "—"}</span>}</td>
-                </tr>
-              ))}
-              {ids.qlicis.length + ids.disbursements.length === 0 && <tr><td colSpan={2} className="state-cell">No notes or draws on this deal.</td></tr>}
+              {ids.qlicis.length === 0 && <tr><td colSpan={2} className="state-cell">No notes on this deal.</td></tr>}
             </tbody>
           </table>
         </div>

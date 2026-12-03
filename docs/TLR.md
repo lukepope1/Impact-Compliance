@@ -61,8 +61,9 @@ behind `SEED_ON_START`.
 `server/src/lib/tlrScope.ts` decides what the entry form offers. A catalog column is left
 out of the form in three cases, but **is still emitted by the export**:
 
-1. **AMIS-managed** — `Result`, `AMIS Number`, `Record Type of New Record`. AMIS writes
-   these; anything a filer typed would be overwritten.
+1. **AMIS-managed or entered with the draw** — `Result` is AMIS's own. The disbursement
+   sheet's `Record Type of New Record` and `AMIS Number` come from the draw itself (see
+   below), so they aren't free-text fields on the form.
 2. **Derived from the project number** — `tlr_address.project_number` and
    `tlr_note.sub_cde` are filled from the single `tlr_project.project_number` value.
 3. **Derived from the deal** — both `Multi-CDE Project ID` columns are filled from
@@ -100,6 +101,18 @@ Values live in `StructuredValue`, one row per (deal, optional QLICI, field, repo
 Disbursements are a separate `Disbursement` table hanging off `Qlici`, because a note has
 an open-ended number of draws. The QEI is stored per draw as its AMIS name
 (`QEI00014512`): one note can draw from several QEIs, and the platform has no QEI entity.
+
+Per the NMTC TLR guidance (May 2026, pp.132–133):
+- **`sourceType`** is the Loan Source Type, exported as `Record Type of New Record`: `QEI`
+  (a QEI's proceeds), `RQI` (repaid QEI proceeds redeployed) or `Other` (non-NMTC funds).
+  A draw added with a QEI Name and no type is taken as a QEI draw; existing draws were
+  backfilled the same way.
+- **`amisNumber`** is the **Allocation's** AMIS Number, required only for an RQI draw and
+  exported only then. It is not an identifier AMIS assigns to the draw. An earlier version
+  of this platform wrongly treated it as one.
+- Validation: the source type and disbursement date are mandatory; a QEI draw needs a QEI
+  Name in the form `QEI` + eight digits; an RQI draw needs the Allocation's AMIS Number.
+  The Originator Transaction ID may be at most 20 characters.
 
 ## API
 
@@ -157,19 +170,17 @@ deal. Logic: `server/src/lib/tlrSignOff.ts`. Records: `TlrSignOff`.
 ## Recording AMIS IDs after upload
 
 After the workbook is uploaded, AMIS assigns each note a record number (`TLRP-00021987`,
-in the note sheet's Project Number column) and each disbursement an AMIS Number, and fills
-in a Result for every row. Next year's upload must carry both identifiers, or AMIS creates
-duplicate records. Code: `server/src/lib/tlrAmisResults.ts` and `server/src/lib/xlsxRead.ts`.
+in the note sheet's Project Number column) and fills in a Result for every row. Next year's
+upload must carry the note's number, or AMIS creates a duplicate note. Draws have no such
+identifier: the disbursement sheet's AMIS Number is the Allocation's, and the guidance says
+Loan Source and Disbursement records can't be modified once submitted. Code: `server/src/lib/tlrAmisResults.ts` and `server/src/lib/xlsxRead.ts`.
 UI: the "AMIS IDs" panel on the deal's TLR page.
 
 ### Where the identifiers are stored
 
-They belong to the note and the draw, not to a year:
-- the note's number is `Qlici.amisProjectNumber`;
-- the draw's number is `Disbursement.amisNumber` (this column already existed).
-
-The export fills the note sheet's Project Number from that year's entered value if there is
-one, otherwise from `Qlici.amisProjectNumber`. The draw's AMIS Number was already exported.
+The note's number belongs to the note, not to a year: `Qlici.amisProjectNumber`. The export
+fills the note sheet's Project Number from that year's entered value if there is one,
+otherwise from `Qlici.amisProjectNumber`.
 
 ### Reading the returned workbook
 
@@ -183,11 +194,11 @@ and returns a preview.
   - Project and address rows match by the deal's project number.
   - Note rows match by Originator Transaction ID. That's the value the export wrote: the
     entered transaction id, or else the QLICI code.
-  - Disbursement rows match by their note, plus the same date and amount (to the cent).
+  - Disbursement rows only contribute their Result.
 - **Dates.** Java date text (`Thu Mar 17 00:00:00 GMT 2022`), Excel date serials and ISO
   dates are all accepted.
-- **Rows that can't be placed** are listed with the reason. That covers a draw with no match,
-  or two draws with the same date and amount.
+- **Rows that can't be placed** are listed with the reason, e.g. a note row whose
+  transaction id isn't on this deal.
 - **Never overwrites.** An identifier that differs from the one already on file is shown as a
   conflict and isn't changed from a file. Correct it by hand if AMIS really renumbered the
   record.
@@ -196,9 +207,8 @@ and returns a preview.
 
 ### Entering IDs by hand
 
-`PUT /amis-ids/:year` takes `{qlicis: [{id, amisProjectNumber}], disbursements: [{id,
-amisNumber}]}`. Use it to correct an identifier, or when there's no returned file. Every
-note and draw is checked to belong to the deal.
+`PUT /amis-ids/:year` takes `{qlicis: [{id, amisProjectNumber}]}`. Use it to correct an
+identifier, or when there's no returned file. Every note is checked to belong to the deal.
 
 ### Records
 
@@ -210,8 +220,9 @@ workbook, and flags those AMIS rejected rows for.
 
 ### Sign-off isn't affected
 
-The AMIS-assigned columns (note Project Number, AMIS Number, Result, Record Type of New
-Record) are left out of the sign-off fingerprint. Recording them after filing doesn't make an
+The AMIS-assigned columns (note Project Number and Result) are left out of the sign-off
+fingerprint. The draw's source type and Allocation AMIS Number are reported values, so a
+change to either does make an approved TLR show as changed. Recording them after filing doesn't make an
 approved TLR show as changed.
 
 ## The export

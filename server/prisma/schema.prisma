@@ -678,9 +678,9 @@ model Qlici {
 // platform has no QEI entity, and inventing one to satisfy a report would claim far more
 // modelling than a TLR actually requires.
 //
-// The remaining two TLR columns are deliberately absent. "Result" and "Record Type of New
-// Record" are transport artifacts of one upload attempt, not facts about the disbursement,
-// so they belong to export lineage rather than here.
+// "Result" is AMIS's own column and isn't stored here. "Record Type of New Record" is the
+// draw's Loan Source Type (sourceType): QEI, RQI or Other, per the NMTC TLR guidance (May
+// 2026, p.133).
 model Disbursement {
   id               String    @id @default(uuid())
   qliciId          String    @map("qlici_id")
@@ -689,14 +689,22 @@ model Disbursement {
   disbursementDate DateTime? @map("disbursement_date") @db.Date
   sourceAmount     Decimal?  @map("source_amount") @db.Decimal(18, 2)
   isRevolving      Boolean   @default(false) @map("is_revolving")
-  // Assigned by AMIS when the record lands, so it is blank in an export we generate and
-  // populated in one we download. Keeping it is what makes a later upload an update of an
-  // existing record rather than a duplicate insert.
+  // Loan Source Type, exported as "Record Type of New Record": QEI (a QEI's proceeds), RQI
+  // (repaid QEI proceeds redeployed) or Other (non-NMTC funds).
+  sourceType       DisbursementSourceType? @map("source_type")
+  // The Allocation's AMIS Number, required when the source is RQI (TLR guidance p.133). It
+  // is not an identifier AMIS assigns to the draw; draw records can't be updated once filed.
   amisNumber       String?   @map("amis_number")
   createdAt        DateTime  @default(now()) @map("created_at")
 
   @@index([qliciId])
   @@map("disbursements")
+}
+
+enum DisbursementSourceType {
+  qei
+  rqi
+  other
 }
 
 // ---------- Evidence & Data ----------
@@ -1785,8 +1793,8 @@ model IlrReport {
 // generated. `fingerprint` is a hash of the exact workbook contents at sign-off: if the data
 // changes afterwards the sign-off no longer matches and a new one is needed to export.
 // What AMIS reported back for one deal's TLR upload in a year: when it was recorded, from
-// which file (or by hand), and the per-row Results. The identifiers themselves are written to
-// Qlici.amisProjectNumber and Disbursement.amisNumber, where next year's export reads them.
+// which file (or by hand), and the per-row Results. The note identifiers are written to
+// Qlici.amisProjectNumber, where next year's export reads them.
 model TlrAmisFiling {
   id             String   @id @default(uuid())
   dealId         String   @map("deal_id")

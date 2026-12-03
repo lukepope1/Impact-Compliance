@@ -20,9 +20,9 @@ export const SIGN_OFF_ROLES: RoleCode[] = ["impact_super_admin", "impact_complia
 
 // Identifiers and results AMIS assigns. Recording them after an upload isn't a change to
 // what the CDE asserted, so it must not knock an approved, filed TLR out of sign-off.
-const AMIS_ASSIGNED = new Set(["tlr_note.project_number", "tlr_disbursement.amis_number"]);
+const AMIS_ASSIGNED = new Set(["tlr_note.project_number"]);
 const isAmisAssigned = (c: TlrExportResult["cells"][number]) =>
-  AMIS_ASSIGNED.has(c.fieldCode) || /^(Result|Record Type of New Record)$/.test(c.amisFieldName);
+  AMIS_ASSIGNED.has(c.fieldCode) || /^Result$/.test(c.amisFieldName);
 
 export function fingerprint(cells: TlrExportResult["cells"]): string {
   const canonical = cells

@@ -70,6 +70,11 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
     loadValues(dealIds, year - 1),
     prisma.qlici.findMany({ where: { dealId: { in: dealIds } }, select: { id: true, dealId: true, qliciCode: true } }),
   ]);
+  // Every draw on the deal is in the workbook, so every draw is checked.
+  const draws = await prisma.disbursement.findMany({
+    where: { qlici: { dealId: { in: dealIds } } },
+    select: { qliciId: true, qeiName: true, sourceType: true, amisNumber: true, disbursementDate: true, sourceAmount: true, qlici: { select: { dealId: true, qliciCode: true } } },
+  });
 
   const issues: ValidationIssue[] = [];
 
@@ -138,6 +143,17 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
           message: `"${txn}" contains a special character. Use letters, numbers and dashes only.`,
         });
       }
+      // TLR guidance (May 2026) p.132: "Response must be text, up to 20 characters".
+      if (typeof txn === "string" && txn.length > 20) {
+        issues.push({
+          level: "error",
+          family: "format",
+          dealId,
+          qliciCode: q.qliciCode,
+          field: "Originator Transaction ID",
+          message: `"${txn}" is ${txn.length} characters. AMIS allows up to 20.`,
+        });
+      }
 
       // Prior-year: AMIS rejects a delinquency count that goes down between filings.
       const delinquent = num(get("tlr_note.number_of_60_days_or_more_delinquent", q.id));
@@ -179,6 +195,27 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
           message: `Balance fell by $${fmt(balancePrior - balance)} since ${year - 1}. Confirm the repayment and check whether it must be reinvested.`,
         });
       }
+    }
+  }
+
+  // ---- Loan Source and Disbursement rules (TLR guidance May 2026, pp.132–133) ----
+  for (const d of draws) {
+    const base = { family: "field_rules" as const, dealId: d.qlici.dealId, qliciCode: d.qlici.qliciCode };
+    const when = d.disbursementDate ? ` dated ${d.disbursementDate.toISOString().slice(0, 10)}` : "";
+    if (!d.sourceType) {
+      issues.push({ ...base, level: "error", field: "Record Type of New Record", message: `A draw${when} has no Loan Source Type. Choose QEI, RQI or Other.` });
+    }
+    if (!d.disbursementDate) {
+      issues.push({ ...base, level: "error", field: "Disbursement Date", message: "A draw has no disbursement date. It's mandatory." });
+    }
+    if (d.sourceType === "qei") {
+      if (!d.qeiName) issues.push({ ...base, level: "error", field: "QEI Name", message: `A QEI draw${when} has no QEI Name.` });
+      else if (!/^QEI\d{8}$/.test(d.qeiName)) {
+        issues.push({ ...base, level: "error", family: "format", field: "QEI Name", message: `"${d.qeiName}" isn't a QEI identifier. AMIS expects "QEI" followed by eight digits, e.g. QEI12345678.` });
+      }
+    }
+    if (d.sourceType === "rqi" && !d.amisNumber) {
+      issues.push({ ...base, level: "error", field: "AMIS Number", message: `An RQI draw${when} needs the Allocation's AMIS Number.` });
     }
   }
 
