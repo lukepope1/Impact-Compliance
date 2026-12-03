@@ -1189,3 +1189,8 @@ tr.row-planned td { background: var(--bg); }
 .ilr-field textarea { width: 100%; }
 
 .ilr-carried { background: #fff7e6; border-left: 3px solid #d97706; padding: 6px 10px; margin-top: 6px; }
+
+/* Compliance questions: one block per commitment. */
+.cq-question { border-top: 1px solid var(--border, #e5e7eb); padding: 12px 0; }
+.cq-question:first-of-type { border-top: 0; }
+.cq-question textarea { width: 100%; }

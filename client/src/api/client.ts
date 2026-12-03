@@ -681,6 +681,48 @@ export interface IlrCatalog {
 }
 export interface IlrIssue { key: string; ref: string; level: "error" | "warning"; message: string }
 export interface IlrProgress { asked: number; answered: number }
+export type ComplianceQuestionsStatus = "no_commitments" | "not_started" | "in_progress" | "complete";
+export interface ComplianceQuestionsSummary {
+  status: ComplianceQuestionsStatus;
+  questions: number;
+  confirmed: number;
+  shortfalls: number;
+  unexplained: number;
+  changed: number;
+}
+export interface ComplianceQuestionsRow extends ComplianceQuestionsSummary {
+  organization: { id: string; name: string };
+  canEdit: boolean;
+}
+export interface ComplianceQuestion {
+  commitmentId: string;
+  metric: string;
+  label: string;
+  targetPercent: number;
+  sourceNote: string | null;
+  percent: number | null;
+  met: boolean;
+  shortfall: number;
+  qualifyingDollars: number;
+  totalDollars: number;
+  unknownDeals: number;
+  explanation: string;
+  confirmedAt: string | null;
+  confirmedBy: string | null;
+  updatedAt: string | null;
+  needsExplanation: boolean;
+  explained: boolean;
+  changed: boolean;
+  state: "open" | "needs_explanation" | "confirmed" | "changed";
+  snapshot: { percent: number | null; targetPercent: number; met: boolean } | null;
+}
+export interface ComplianceQuestionsDetail extends ComplianceQuestionsSummary {
+  organization: { id: string; name: string };
+  fiscalYear: number;
+  canEdit: boolean;
+  allocations: { id: string; round: string; status: string; questions: ComplianceQuestion[] }[];
+}
+
 export interface IlrStatusRow {
   organization: { id: string; name: string };
   periodStart: string;
@@ -1039,6 +1081,10 @@ export const api = {
   getComplianceAmis: (year: number) => request<ComplianceAmis>(`/compliance/amis?year=${year}`),
 
   getIlrCatalog: () => request<IlrCatalog>("/ilr/catalog"),
+  listComplianceQuestions: (year: number) => request<{ fiscalYear: number; organizations: ComplianceQuestionsRow[] }>(`/compliance-questions?year=${year}`),
+  getComplianceQuestions: (orgId: string, year: number) => request<ComplianceQuestionsDetail>(`/compliance-questions/${orgId}/${year}`),
+  answerComplianceQuestion: (orgId: string, year: number, commitmentId: string, body: { explanation?: string; confirm?: boolean }) =>
+    request<ComplianceQuestionsDetail>(`/compliance-questions/${orgId}/${year}/${commitmentId}`, { method: "PUT", body: JSON.stringify(body) }),
   listIlrs: (year: number) => request<{ fiscalYear: number; reports: IlrStatusRow[] }>(`/ilr?year=${year}`),
   getIlr: (orgId: string, year: number) => request<IlrDetail>(`/ilr/${orgId}/${year}`),
   saveIlr: (orgId: string, year: number, answers: Record<string, unknown>, carriedKeys?: string[]) =>

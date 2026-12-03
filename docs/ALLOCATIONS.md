@@ -115,9 +115,34 @@ They are on the Compliance Overview (`#cde-obligations`) and on the calendar's C
 - Demo seed: `server/prisma/demoObligations.ts` (no-op once any rule exists); it leaves the
   6/30/2026 advisory board meeting unrecorded as the overdue example.
 
+## Compliance questions
+
+The CDE's annual answers on its Allocation Agreement commitments, for AMIS. Code:
+`server/src/routes/complianceQuestions.ts` (mounted at `/api/compliance-questions`). UI: the
+"Compliance questions" card on the AMIS Reporting tab, and the page at `amis/questions`.
+
+- **One question per commitment.** The platform doesn't hold the CDFI Fund's question wording,
+  so it shows none. Each commitment entered on an allocation is a question, pre-filled with the
+  position calculated from the deals (the same figure the Overview shows).
+- **Confirming.** The CDE confirms each position. A commitment below its target can't be
+  confirmed without a written explanation; one with no QLICI dollars yet can't be confirmed.
+- **Positions are as of today**, not as of the fiscal year end. The position at confirmation is
+  kept (`snapshot`); if it later changes, the question shows "Changed since confirmed".
+  Editing a confirmed explanation reopens it.
+- **Records.** `CommitmentAnswer` per commitment and fiscal year: explanation, snapshot, who
+  confirmed and when. Every change is audited.
+- **Access** follows CDE obligations.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/?year=` | status per visible CDE: questions, confirmed, shortfalls, unexplained, changed |
+| GET | `/:orgId/:year` | every allocation's questions with position and answer |
+| PUT | `/:orgId/:year/:commitmentId` | `{explanation?, confirm?}`; 422 with blockers if it can't be confirmed |
+
 ## Not built yet
 
 - Deleting allocations, sub-CDEs, QEIs or payments (only create and edit).
 - Attaching files (e.g. board minutes) to an obligation completion; the note records where it
   is filed. Editing an obligation rule's timing after creation (deactivate and re-add).
 - Linking reinvestment to marketplace projects.
+- Compliance-question positions measured at a fiscal year end (they use today's position).

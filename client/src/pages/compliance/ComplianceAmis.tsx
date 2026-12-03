@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type ComplianceAmis as AmisData, type IlrStatusRow, type TlrValidationIssue } from "../../api/client";
+import { api, type CdeObligationRow, type ComplianceAmis as AmisData, type ComplianceQuestionsRow, type IlrStatusRow, type TlrValidationIssue } from "../../api/client";
 import { useReportingYear } from "../shared/ReportingYear";
 import { fmtDate, type CompliancePortal } from "./complianceShared";
 
@@ -8,8 +8,7 @@ import { fmtDate, type CompliancePortal } from "./complianceShared";
  * Where collected data becomes the files a CDE uploads to AMIS (concept screen 5).
  *
  * The validation results are real: they come from server-side rules run over the saved TLR
- * values (lib/tlrValidation.ts). Workflow steps the platform does not perform yet — sign-off
- * and recording AMIS's IDs after upload — are shown as not built rather than as completed.
+ * values (lib/tlrValidation.ts). Uploading to AMIS is done by the CDE in AMIS itself.
  */
 const FAMILY_LABEL: Record<TlrValidationIssue["family"], string> = {
   field_rules: "Field rules",
@@ -24,9 +23,15 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
   const [lastRun, setLastRun] = useState<Date | null>(null);
   const [running, setRunning] = useState(false);
   const [ilrs, setIlrs] = useState<IlrStatusRow[] | null>(null);
+  const [questions, setQuestions] = useState<ComplianceQuestionsRow[] | null>(null);
+  const [audits, setAudits] = useState<CdeObligationRow[] | null>(null);
   useEffect(() => {
     api.listIlrs(year).then((r) => setIlrs(r.reports)).catch(() => setIlrs([]));
+    api.listComplianceQuestions(year).then((r) => setQuestions(r.organizations)).catch(() => setQuestions([]));
   }, [year]);
+  useEffect(() => {
+    api.listCdeObligations().then((r) => setAudits(r.obligations.filter((o) => o.kind === "financial_audit"))).catch(() => setAudits([]));
+  }, []);
 
   function run() {
     setRunning(true);
@@ -107,12 +112,40 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
           ))}
         </div>
         <div className="stat-card stat-pending">
-          <div className="d-flex justify-between"><strong>Compliance questions</strong><span className="badge badge-neutral">Not built</span></div>
-          <div className="text-sm muted mt-8">Needs Allocation Agreement commitments.</div>
+          <div className="d-flex justify-between">
+            <strong>Compliance questions</strong>
+            <span className="badge badge-info">{questions ? `${questions.filter((r) => r.status === "complete").length} of ${questions.length} complete` : "…"}</span>
+          </div>
+          {(questions ?? []).map((r) => (
+            <div key={r.organization.id} className="text-sm mt-8">
+              <Link to={`/${portal}/compliance/amis/questions?year=${year}&org=${r.organization.id}`}>{r.organization.name}</Link>
+              <span className="muted">
+                {" · "}
+                {r.status === "no_commitments"
+                  ? "no commitments entered"
+                  : `${r.confirmed} of ${r.questions} confirmed${r.unexplained ? `, ${r.unexplained} ${r.unexplained === 1 ? "shortfall needs" : "shortfalls need"} an explanation` : ""}${r.changed ? `, ${r.changed} changed since confirmed` : ""}`}
+              </span>
+            </div>
+          ))}
         </div>
         <div className="stat-card stat-pending">
-          <div className="d-flex justify-between"><strong>Financial statement audit</strong><span className="badge badge-neutral">Not built</span></div>
-          <div className="text-sm muted mt-8">CDE-level obligations are not yet recorded.</div>
+          <div className="d-flex justify-between"><strong>Financial statement audit</strong></div>
+          {audits && audits.length === 0 && <div className="text-sm muted mt-8">No audit obligation set up. Add one under CDE obligations on the Overview.</div>}
+          {(audits ?? []).map((o) => {
+            const open = o.occurrences.find((x) => x.status !== "complete");
+            const done = [...o.occurrences].reverse().find((x) => x.status === "complete");
+            return (
+              <div key={o.id} className="text-sm mt-8">
+                {o.organization.name}
+                <span className={open?.status === "overdue" ? "c-danger" : "muted"}>
+                  {" · "}
+                  {open ? `${open.status === "overdue" ? "overdue since" : "due"} ${fmtDate(open.dueDate)}` : "up to date"}
+                  {done ? `, last completed ${fmtDate(done.completedOn)}` : ""}
+                </span>
+              </div>
+            );
+          })}
+          <div className="text-sm mt-8"><Link to={`/${portal}/compliance#cde-obligations`}>CDE obligations</Link></div>
         </div>
       </div>
 

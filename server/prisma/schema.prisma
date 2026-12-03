@@ -1569,9 +1569,29 @@ model AllocationCommitment {
   // Percent of QLICI dollars, as entered from the Allocation Agreement (75 means 75%).
   targetPercent  Decimal          @map("target_percent") @db.Decimal(6, 2)
   sourceNote     String?          @map("source_note")
+  answers        CommitmentAnswer[]
 
   @@unique([allocationId, metric])
   @@map("allocation_commitments")
+}
+
+// The CDE's annual answer on one Allocation Agreement commitment, for the AMIS compliance
+// questions. The position is calculated; the CDE confirms it, and explains any shortfall.
+// `snapshot` keeps the position as it stood when confirmed, so a later change shows.
+model CommitmentAnswer {
+  id            String               @id @default(uuid())
+  commitmentId  String               @map("commitment_id")
+  commitment    AllocationCommitment @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+  fiscalYear    Int                  @map("fiscal_year")
+  explanation   String?
+  snapshot      Json?
+  confirmedById String?              @map("confirmed_by_id")
+  confirmedAt   DateTime?            @map("confirmed_at")
+  updatedById   String?              @map("updated_by_id")
+  updatedAt     DateTime             @updatedAt @map("updated_at")
+
+  @@unique([commitmentId, fiscalYear])
+  @@map("commitment_answers")
 }
 
 // A sub-CDE stands on its own rather than being folded into CdeParticipation, because one

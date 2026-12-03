@@ -38,6 +38,7 @@ import ComplianceProjects from "./pages/compliance/ComplianceProjects";
 import ComplianceAllocations from "./pages/compliance/ComplianceAllocations";
 import ComplianceAmis from "./pages/compliance/ComplianceAmis";
 import IlrEditor from "./pages/compliance/IlrEditor";
+import ComplianceQuestions from "./pages/compliance/ComplianceQuestions";
 import ComplianceCalendar from "./pages/compliance/ComplianceCalendar";
 import ComplianceDocuments from "./pages/compliance/ComplianceDocuments";
 import NotFound from "./pages/shared/NotFound";
@@ -63,6 +64,7 @@ export default function App() {
             <Route path="allocations" element={<ComplianceAllocations portal="impact" />} />
             <Route path="amis" element={<ComplianceAmis portal="impact" />} />
             <Route path="amis/ilr" element={<IlrEditor portal="impact" />} />
+            <Route path="amis/questions" element={<ComplianceQuestions portal="impact" />} />
             <Route path="calendar" element={<ComplianceCalendar portal="impact" />} />
             <Route path="documents" element={<ComplianceDocuments portal="impact" />} />
           </Route>
@@ -116,6 +118,7 @@ export default function App() {
             <Route path="allocations" element={<ComplianceAllocations portal="cde" />} />
             <Route path="amis" element={<ComplianceAmis portal="cde" />} />
             <Route path="amis/ilr" element={<IlrEditor portal="cde" />} />
+            <Route path="amis/questions" element={<ComplianceQuestions portal="cde" />} />
             <Route path="calendar" element={<ComplianceCalendar portal="cde" />} />
             <Route path="documents" element={<ComplianceDocuments portal="cde" />} />
           </Route>

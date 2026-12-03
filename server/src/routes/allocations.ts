@@ -699,3 +699,17 @@ allocationsRouter.post("/qeis/:qeiId/close", async (req, res) => {
   });
   res.json(updated);
 });
+
+/** Every allocation of one CDE with its commitment positions, for the compliance questions. */
+export async function commitmentPositionsFor(orgId: string) {
+  const ids = await prisma.allocation.findMany({ where: { allocateeOrganizationId: orgId }, select: { id: true }, orderBy: { round: "asc" } });
+  const now = new Date();
+  const out = [];
+  for (const { id } of ids) {
+    const a = await loadAllocation(id);
+    if (!a) continue;
+    const d = await describeAllocation(a, now);
+    out.push({ id: d.id, round: d.round, status: d.status, commitments: d.commitments });
+  }
+  return out;
+}
