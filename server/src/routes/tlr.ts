@@ -7,6 +7,10 @@ import { requireDealAccess, requireRoleOnDealOrg } from "../middleware/auth";
 import { EDITABLE_TLR_OBJECTS, EDITABLE_FIELD_BY_CODE, columnForDataType, PROJECT_NUMBER_FIELD } from "../lib/tlrScope";
 import { buildTlrExport } from "../lib/tlrExport";
 import { SIGN_OFF_ROLES, signOffStatus } from "../lib/tlrSignOff";
+import multer from "multer";
+import { previewAmisResults } from "../lib/tlrAmisResults";
+
+const resultsUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
 import { TLR_MAPPING_NAME, TLR_MAPPING_VERSION } from "../lib/tlrFieldCatalog";
 import { storage, EVIDENCE_BUCKET } from "../lib/storage";
 
@@ -432,6 +436,123 @@ tlrRouter.delete("/signoff/:year", requireRoleOnDealOrg(...SIGN_OFF_ROLES), asyn
   await prisma.tlrSignOff.update({ where: { id: latest.id }, data: { withdrawnAt: new Date(), withdrawnById: req.user!.id } });
   await recordAuditEvent(req, { dealId, objectType: "tlr_sign_off", objectId: latest.id, action: "withdraw_sign_off", afterData: { year: parsedYear.data } });
   res.json({ ok: true });
+});
+
+/**
+ * The AMIS identifiers on file for this deal and the latest results recorded for a year.
+ * Identifiers live on the QLICI and the draw (not the year), so each later filing reuses them.
+ */
+tlrRouter.get("/amis-ids/:year", requireDealAccess, async (req, res) => {
+  const parsedYear = yearSchema.safeParse(req.params.year);
+  if (!parsedYear.success) return res.status(400).json({ error: "Invalid year" });
+  const dealId = req.params.dealId;
+  const [qlicis, disbursements, filings] = await Promise.all([
+    prisma.qlici.findMany({ where: { dealId }, orderBy: { qliciCode: "asc" }, select: { id: true, qliciCode: true, amisProjectNumber: true } }),
+    prisma.disbursement.findMany({ where: { qlici: { dealId } }, orderBy: [{ disbursementDate: "asc" }, { createdAt: "asc" }], include: { qlici: { select: { qliciCode: true } } } }),
+    prisma.tlrAmisFiling.findMany({ where: { dealId, reportingYear: parsedYear.data }, orderBy: { recordedAt: "desc" }, take: 5 }),
+  ]);
+  res.json({
+    qlicis,
+    disbursements: disbursements.map((d) => ({
+      id: d.id,
+      qliciCode: d.qlici.qliciCode,
+      date: d.disbursementDate?.toISOString().slice(0, 10) ?? null,
+      amount: d.sourceAmount === null ? null : Number(d.sourceAmount),
+      qeiName: d.qeiName,
+      amisNumber: d.amisNumber,
+    })),
+    filings: await Promise.all(filings.map(async (f) => ({ ...f, recordedBy: await userName(f.recordedById) }))),
+  });
+});
+
+/**
+ * Read the workbook AMIS returned. Without ?apply=1 nothing is written: the caller gets the
+ * proposed identifiers, per-row results and anything that couldn't be placed. With ?apply=1
+ * new identifiers are written; a different identifier already on file is never overwritten
+ * from a file (change it by hand if AMIS really renumbered it).
+ */
+tlrRouter.post("/amis-results/:year", requireRoleOnDealOrg(...WRITE_ROLES), resultsUpload.single("file"), async (req, res) => {
+  const parsedYear = yearSchema.safeParse(req.params.year);
+  if (!parsedYear.success) return res.status(400).json({ error: "Invalid year" });
+  if (!req.file) return res.status(400).json({ error: "Attach the workbook AMIS returned." });
+  const dealId = req.params.dealId;
+  let preview;
+  try {
+    preview = await previewAmisResults(dealId, parsedYear.data, req.file.buffer, req.file.originalname ?? null);
+  } catch (e) {
+    return res.status(400).json({ error: (e as Error).message || "That file couldn't be read as an .xlsx workbook." });
+  }
+  if (req.query.apply !== "1") return res.json({ applied: false, ...preview });
+
+  const newNotes = preview.notes.filter((n) => n.change === "new");
+  const newDraws = preview.disbursements.filter((d) => d.change === "new");
+  if (preview.results.length === 0 && newNotes.length === 0 && newDraws.length === 0) {
+    return res.status(422).json({ error: "Nothing in that file belongs to this deal.", blockers: [`Rows for other projects: ${preview.otherProjectRows}.`] });
+  }
+  const filing = await prisma.$transaction(async (tx) => {
+    for (const n of newNotes) await tx.qlici.update({ where: { id: n.qliciId }, data: { amisProjectNumber: n.tlrpNumber } });
+    for (const d of newDraws) await tx.disbursement.update({ where: { id: d.disbursementId }, data: { amisNumber: d.amisNumber } });
+    return tx.tlrAmisFiling.create({
+      data: {
+        dealId,
+        reportingYear: parsedYear.data,
+        source: "workbook",
+        fileName: preview.fileName,
+        results: preview.results as unknown as object,
+        errorCount: preview.results.filter((r) => !r.ok).length,
+        idsRecorded: newNotes.length + newDraws.length,
+        recordedById: req.user!.id,
+      },
+    });
+  });
+  await recordAuditEvent(req, {
+    dealId,
+    objectType: "tlr_amis_filing",
+    objectId: filing.id,
+    action: "record_amis_results",
+    afterData: { year: parsedYear.data, fileName: preview.fileName, notes: newNotes.map((n) => [n.qliciCode, n.tlrpNumber]), draws: newDraws.map((d) => [d.disbursementId, d.amisNumber]), errors: filing.errorCount, conflicts: [...preview.notes, ...preview.disbursements].filter((x) => x.change === "conflict").length },
+  });
+  res.json({ applied: true, filingId: filing.id, ...preview });
+});
+
+const manualIdsSchema = z.object({
+  qlicis: z.array(z.object({ id: z.string().uuid(), amisProjectNumber: z.string().trim().max(40).nullable() })).default([]),
+  disbursements: z.array(z.object({ id: z.string().uuid(), amisNumber: z.string().trim().max(40).nullable() })).default([]),
+});
+
+/** Enter or correct identifiers by hand, e.g. copied from AMIS's screens when there is no returned file. */
+tlrRouter.put("/amis-ids/:year", requireRoleOnDealOrg(...WRITE_ROLES), async (req, res) => {
+  const parsedYear = yearSchema.safeParse(req.params.year);
+  if (!parsedYear.success) return res.status(400).json({ error: "Invalid year" });
+  const parsed = manualIdsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const dealId = req.params.dealId;
+  const qIds = parsed.data.qlicis.map((q) => q.id);
+  const dIds = parsed.data.disbursements.map((d) => d.id);
+  const [ownedQ, ownedD] = await Promise.all([
+    prisma.qlici.findMany({ where: { dealId, id: { in: qIds } }, select: { id: true, amisProjectNumber: true } }),
+    prisma.disbursement.findMany({ where: { qlici: { dealId }, id: { in: dIds } }, select: { id: true, amisNumber: true } }),
+  ]);
+  if (ownedQ.length !== qIds.length || ownedD.length !== dIds.length) return res.status(400).json({ error: "A note or draw doesn't belong to this deal." });
+
+  const changedQ = parsed.data.qlicis.filter((q) => (q.amisProjectNumber || null) !== (ownedQ.find((o) => o.id === q.id)!.amisProjectNumber ?? null));
+  const changedD = parsed.data.disbursements.filter((d) => (d.amisNumber || null) !== (ownedD.find((o) => o.id === d.id)!.amisNumber ?? null));
+  if (changedQ.length + changedD.length === 0) return res.json({ ok: true, changed: 0 });
+  await prisma.$transaction(async (tx) => {
+    for (const q of changedQ) await tx.qlici.update({ where: { id: q.id }, data: { amisProjectNumber: q.amisProjectNumber || null } });
+    for (const d of changedD) await tx.disbursement.update({ where: { id: d.id }, data: { amisNumber: d.amisNumber || null } });
+    await tx.tlrAmisFiling.create({
+      data: { dealId, reportingYear: parsedYear.data, source: "manual", idsRecorded: changedQ.length + changedD.length, recordedById: req.user!.id },
+    });
+  });
+  await recordAuditEvent(req, {
+    dealId,
+    objectType: "tlr_amis_ids",
+    action: "record_amis_ids_manually",
+    beforeData: { qlicis: ownedQ, disbursements: ownedD },
+    afterData: { year: parsedYear.data, qlicis: changedQ, disbursements: changedD },
+  });
+  res.json({ ok: true, changed: changedQ.length + changedD.length });
 });
 
 tlrRouter.get("/exports", requireDealAccess, async (req, res) => {

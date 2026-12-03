@@ -115,6 +115,9 @@ an open-ended number of draws. The QEI is stored per draw as its AMIS name
 | `POST /signoff/:year`             | Impact super admin / compliance manager, CDE admin | Sign off the data as it stands |
 | `DELETE /signoff/:year`           | same as sign off                        | Withdraw the sign-off in force          |
 | `POST /exports/:year`             | Impact (all roles), CDE admin/reviewer  | Generate the workbook (needs a current sign-off) |
+| `GET /amis-ids/:year`             | anyone with deal access                 | AMIS IDs on file and recorded results   |
+| `POST /amis-results/:year`        | Impact (all roles), CDE admin/reviewer  | Read AMIS's returned workbook (`?apply=1` to record) |
+| `PUT /amis-ids/:year`             | same                                    | Enter or correct AMIS IDs by hand       |
 | `GET /exports`                    | anyone with deal access                 | List generated workbooks                |
 | `GET /exports/:exportId/download` | anyone with deal access                 | Download one                            |
 
@@ -150,6 +153,66 @@ deal. Logic: `server/src/lib/tlrSignOff.ts`. Records: `TlrSignOff`.
   - The AMIS Reporting tab: the "Sign off" step counts signed-off deals, and the project
     table has a Sign-off column. That state is computed per deal with data, by rebuilding
     its workbook in memory.
+
+## Recording AMIS IDs after upload
+
+After the workbook is uploaded, AMIS assigns each note a record number (`TLRP-00021987`,
+in the note sheet's Project Number column) and each disbursement an AMIS Number, and fills
+in a Result for every row. Next year's upload must carry both identifiers, or AMIS creates
+duplicate records. Code: `server/src/lib/tlrAmisResults.ts` and `server/src/lib/xlsxRead.ts`.
+UI: the "AMIS IDs" panel on the deal's TLR page.
+
+### Where the identifiers are stored
+
+They belong to the note and the draw, not to a year:
+- the note's number is `Qlici.amisProjectNumber`;
+- the draw's number is `Disbursement.amisNumber` (this column already existed).
+
+The export fills the note sheet's Project Number from that year's entered value if there is
+one, otherwise from `Qlici.amisProjectNumber`. The draw's AMIS Number was already exported.
+
+### Reading the returned workbook
+
+`POST /amis-results/:year` takes a multipart `file`. Without `?apply=1` it writes nothing
+and returns a preview.
+
+- **Recognising sheets.** By our sheet names, or otherwise by header overlap with the catalog
+  (at least 60%). AMIS may rename the sheets.
+- **Matching rows to this deal.** The file can hold every project the CDE filed, so rows for
+  other projects are counted and ignored.
+  - Project and address rows match by the deal's project number.
+  - Note rows match by Originator Transaction ID. That's the value the export wrote: the
+    entered transaction id, or else the QLICI code.
+  - Disbursement rows match by their note, plus the same date and amount (to the cent).
+- **Dates.** Java date text (`Thu Mar 17 00:00:00 GMT 2022`), Excel date serials and ISO
+  dates are all accepted.
+- **Rows that can't be placed** are listed with the reason. That covers a draw with no match,
+  or two draws with the same date and amount.
+- **Never overwrites.** An identifier that differs from the one already on file is shown as a
+  conflict and isn't changed from a file. Correct it by hand if AMIS really renumbered the
+  record.
+- **The file is untrusted input.** The reader parses the zip itself, with no dependency,
+  caps each inflated part at 50 MB, and the upload is limited to 15 MB.
+
+### Entering IDs by hand
+
+`PUT /amis-ids/:year` takes `{qlicis: [{id, amisProjectNumber}], disbursements: [{id,
+amisNumber}]}`. Use it to correct an identifier, or when there's no returned file. Every
+note and draw is checked to belong to the deal.
+
+### Records
+
+Each workbook import or hand entry adds a `TlrAmisFiling` (deal, year, source, file name,
+row results, error count, IDs recorded). AMIS's row errors are taken from the latest
+*workbook* filing, so a later hand entry doesn't hide them. The AMIS Reporting tab's
+"Record AMIS IDs" step counts deals with a filing for the year against deals with a
+workbook, and flags those AMIS rejected rows for.
+
+### Sign-off isn't affected
+
+The AMIS-assigned columns (note Project Number, AMIS Number, Result, Record Type of New
+Record) are left out of the sign-off fingerprint. Recording them after filing doesn't make an
+approved TLR show as changed.
 
 ## The export
 
@@ -207,7 +270,8 @@ CSV batches remains, in `routes/amis.ts`.
 
 - No automated tests. Highest-value first tests: export headers equal the catalog; derived
   columns fill; a QLICI from another deal is rejected; blank clears a value.
-- AMIS's `Result` column is not read back in. There is no import of an AMIS response.
+- The AMIS response import has only been tested against workbooks built from the catalog's
+  headers, not a real file returned by AMIS. Try it on a real one before relying on it.
 - The catalog is the 2023 format. A new format means regenerating from a newer workbook
   and, if columns changed, adding a new `AmisMappingVersion` rather than editing this one.
 - The seeded demo deals have one QLICI and no disbursements, so the note and disbursement

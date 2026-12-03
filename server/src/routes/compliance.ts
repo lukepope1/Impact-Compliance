@@ -454,6 +454,16 @@ complianceRouter.get("/amis", async (req, res) => {
   const latestExport = new Map<string, (typeof exports)[number]>();
   for (const e of exports) if (e.dealId && !latestExport.has(e.dealId)) latestExport.set(e.dealId, e);
   const nameOf = new Map(deals.map((d) => [d.id, d.projectName ?? d.legalName]));
+  // The latest AMIS results recorded per deal for this year (the "Record AMIS IDs" step).
+  const filings = await prisma.tlrAmisFiling.findMany({
+    where: { dealId: { in: dealIds }, reportingYear: year },
+    orderBy: { recordedAt: "desc" },
+    select: { dealId: true, recordedAt: true, errorCount: true, source: true },
+  });
+  const latestFiling = new Map<string, (typeof filings)[number]>();
+  // Prefer the latest workbook filing: AMIS's row errors come from it, and a later hand entry doesn't clear them.
+  for (const f of filings) if (f.source === "workbook" && !latestFiling.has(f.dealId)) latestFiling.set(f.dealId, f);
+  for (const f of filings) if (!latestFiling.has(f.dealId)) latestFiling.set(f.dealId, f);
   // Sign-off state only for deals with data; each check rebuilds that deal's workbook in memory.
   const signOffs = new Map(
     await Promise.all(
@@ -474,6 +484,7 @@ complianceRouter.get("/amis", async (req, res) => {
       warnings: issues.filter((i) => i.dealId === d.id && i.level === "warning").length,
       latestExport: latestExport.get(d.id) ?? null,
       signOff: signOffs.get(d.id) ?? { state: "none", signedAt: null },
+      amisRecorded: latestFiling.get(d.id) ?? null,
     })),
     issues: issues.map((i) => ({ ...i, dealName: nameOf.get(i.dealId) })),
     history: priorExports

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useBlocker, useLocation, useParams } from "react-router-dom";
 import TlrSignOff from "./TlrSignOff";
+import TlrAmisIds from "./TlrAmisIds";
 import {
   api,
   type Deal,
@@ -472,6 +473,8 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
 
           <TlrSignOff dealId={dealId!} year={year} refreshKey={baseline} />
           <TlrExports dealId={dealId!} year={year} onError={setError} />
+          {/* Editing is offered in both portals that show this page; the server enforces roles. */}
+          <TlrAmisIds dealId={dealId!} year={year} canEdit />
         </>
       )}
     </main>

@@ -508,6 +508,7 @@ export interface ComplianceAmis {
     warnings: number;
     latestExport: { id: string; fileName: string | null; generatedAt: string; status: string } | null;
     signOff: { state: "none" | "current" | "stale"; signedAt: string | null };
+    amisRecorded: { recordedAt: string; errorCount: number; source: string } | null;
   }[];
   issues: TlrValidationIssue[];
   history: { year: number | null; workbooks: number }[];
@@ -712,6 +713,24 @@ export interface IlrDetail {
     activeSubCdes: string[];
     form8874aMissing: number;
   };
+}
+
+export interface TlrAmisIds {
+  qlicis: { id: string; qliciCode: string; amisProjectNumber: string | null }[];
+  disbursements: { id: string; qliciCode: string; date: string | null; amount: number | null; qeiName: string | null; amisNumber: string | null }[];
+  filings: { id: string; source: string; fileName: string | null; recordedAt: string; recordedBy: string | null; errorCount: number; idsRecorded: number; results: TlrAmisResultRow[] }[];
+}
+export interface TlrAmisResultRow { sheet: string; row: number; ref: string; result: string; ok: boolean }
+type IdChange = "new" | "same" | "conflict";
+export interface TlrAmisResultsPreview {
+  applied: boolean;
+  fileName: string | null;
+  projectNumber: string | null;
+  notes: { qliciId: string; qliciCode: string; transactionId: string; tlrpNumber: string; current: string | null; change: IdChange }[];
+  disbursements: { disbursementId: string; qliciCode: string; date: string | null; amount: number | null; amisNumber: string; current: string | null; change: IdChange }[];
+  results: TlrAmisResultRow[];
+  unmatched: { sheet: string; row: number; reason: string }[];
+  otherProjectRows: number;
 }
 
 export interface TlrSignOffStatus {
@@ -1109,6 +1128,17 @@ export const api = {
     method: "PUT",
     body: JSON.stringify({ year, values }),
   }),
+  getTlrAmisIds: (dealId: string, year: number) => request<TlrAmisIds>(`/deals/${dealId}/tlr/amis-ids/${year}`),
+  readTlrAmisResults: (dealId: string, year: number, file: File, apply: boolean) => {
+    const form = new FormData();
+    form.append("file", file);
+    return requestForm<TlrAmisResultsPreview>(`/deals/${dealId}/tlr/amis-results/${year}${apply ? "?apply=1" : ""}`, form);
+  },
+  saveTlrAmisIds: (
+    dealId: string,
+    year: number,
+    body: { qlicis: { id: string; amisProjectNumber: string | null }[]; disbursements: { id: string; amisNumber: string | null }[] }
+  ) => request<{ ok: true; changed: number }>(`/deals/${dealId}/tlr/amis-ids/${year}`, { method: "PUT", body: JSON.stringify(body) }),
   getTlrSignOff: (dealId: string, year: number) => request<TlrSignOffStatus>(`/deals/${dealId}/tlr/signoff/${year}`),
   signOffTlr: (dealId: string, year: number, note: string | null) =>
     request<{ id: string; signedAt: string }>(`/deals/${dealId}/tlr/signoff/${year}`, { method: "POST", body: JSON.stringify({ note }) }),

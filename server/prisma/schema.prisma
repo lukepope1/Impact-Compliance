@@ -649,6 +649,9 @@ model Qlici {
   interestRate       Decimal?     @map("interest_rate") @db.Decimal(9, 6)
   maturityDate       DateTime?    @map("maturity_date") @db.Date
   qliciDate          DateTime?    @map("qlici_date") @db.Date
+  // AMIS's own record number for this note ("TLRP-00021987"), assigned on first upload and
+  // sent back in every later TLR so AMIS updates the record rather than adding a duplicate.
+  amisProjectNumber  String?      @map("amis_project_number")
   status             QliciStatus  @default(active)
   createdAt          DateTime     @default(now()) @map("created_at")
 
@@ -1761,6 +1764,26 @@ model IlrReport {
 // A compliance officer's approval of one deal's TLR data for a year, before the workbook is
 // generated. `fingerprint` is a hash of the exact workbook contents at sign-off: if the data
 // changes afterwards the sign-off no longer matches and a new one is needed to export.
+// What AMIS reported back for one deal's TLR upload in a year: when it was recorded, from
+// which file (or by hand), and the per-row Results. The identifiers themselves are written to
+// Qlici.amisProjectNumber and Disbursement.amisNumber, where next year's export reads them.
+model TlrAmisFiling {
+  id             String   @id @default(uuid())
+  dealId         String   @map("deal_id")
+  reportingYear  Int      @map("reporting_year")
+  // "workbook" (read from AMIS's returned file) or "manual"
+  source         String
+  fileName       String?  @map("file_name")
+  results        Json     @default("[]")
+  errorCount     Int      @default(0) @map("error_count")
+  idsRecorded    Int      @default(0) @map("ids_recorded")
+  recordedById   String   @map("recorded_by")
+  recordedAt     DateTime @default(now()) @map("recorded_at")
+
+  @@index([dealId, reportingYear])
+  @@map("tlr_amis_filings")
+}
+
 model TlrSignOff {
   id             String    @id @default(uuid())
   dealId         String    @map("deal_id")

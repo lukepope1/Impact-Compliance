@@ -98,6 +98,7 @@ export async function buildTlrExport(dealId: string, year: number): Promise<TlrE
   }
 
   const projectNumber = (stored.get(key(PROJECT_NUMBER_FIELD, null)) as string | undefined) ?? null;
+  const amisNumberOf = new Map(qlicis.filter((q) => q.amisProjectNumber).map((q) => [q.id, q.amisProjectNumber!]));
   const cells: TlrExportResult["cells"] = [];
 
   // Resolution order matters: the derived project-number columns are filled from the single
@@ -106,6 +107,11 @@ export async function buildTlrExport(dealId: string, year: number): Promise<TlrE
   function resolve(field: TlrFieldSpec, qliciId: string | null): unknown {
     if (DERIVED_FROM_PROJECT_NUMBER.includes(field.fieldCode)) return projectNumber;
     if (DERIVED_FROM_MULTI_CDE_PROJECT_NUMBER.includes(field.fieldCode)) return deal?.multiCdeProjectNumber ?? null;
+    // The note's AMIS record number: this year's entry if there is one, else the number AMIS
+    // assigned in an earlier filing, so a repeat upload updates the record instead of duplicating it.
+    if (field.fieldCode === "tlr_note.project_number" && qliciId) {
+      return stored.get(key(field.fieldCode, qliciId)) ?? amisNumberOf.get(qliciId) ?? null;
+    }
     return stored.get(key(field.fieldCode, qliciId)) ?? null;
   }
 

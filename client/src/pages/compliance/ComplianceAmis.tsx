@@ -55,6 +55,8 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
   const exported = data.deals.filter((d) => d.latestExport).length;
   const signedOff = data.deals.filter((d) => d.signOff.state === "current").length;
   const staleSignOffs = data.deals.filter((d) => d.signOff.state === "stale").length;
+  const recorded = data.deals.filter((d) => d.amisRecorded).length;
+  const amisErrors = data.deals.filter((d) => d.amisRecorded && d.amisRecorded.errorCount > 0).length;
   const total = data.deals.length;
   const families = (Object.keys(FAMILY_LABEL) as TlrValidationIssue["family"][]).map((f) => ({
     family: f,
@@ -71,7 +73,11 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
     },
     { label: "Export", detail: `${exported} of ${total} workbooks generated`, state: exported === 0 ? "todo" : exported === total ? "done" : "active" },
     { label: "Upload to AMIS", detail: "Done by the CDE in AMIS", state: "manual" },
-    { label: "Record AMIS IDs", detail: "Not built yet — saves IDs for next year", state: "unbuilt" },
+    {
+      label: "Record AMIS IDs",
+      detail: `${recorded} of ${exported} recorded${amisErrors ? ` · ${amisErrors} with AMIS errors` : ""}`,
+      state: exported === 0 ? "todo" : amisErrors ? "blocked" : recorded >= exported ? "done" : "active",
+    },
   ];
 
   return (
