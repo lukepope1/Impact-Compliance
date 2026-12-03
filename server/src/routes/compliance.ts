@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import type { RequirementInstanceStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { validateTlr } from "../lib/tlrValidation";
+import { carriedFromPrior } from "../lib/tlrCarried";
 import { signOffStatus } from "../lib/tlrSignOff";
 import { PROJECT_NUMBER_FIELD } from "../lib/tlrScope";
 import { creditSchedule, reinvestmentWindow, testDates } from "../lib/allocationMetrics";
@@ -435,7 +436,7 @@ complianceRouter.get("/amis", async (req, res) => {
   const dealIds = deals.map((d) => d.id);
   const yearEnd = new Date(Date.UTC(year, 11, 31));
 
-  const [issues, valueCounts, exports, priorExports] = await Promise.all([
+  const [issues, valueCounts, exports, priorExports, carried] = await Promise.all([
     validateTlr(dealIds, year),
     prisma.structuredValue.groupBy({ by: ["dealId"], where: { dealId: { in: dealIds }, reportingPeriodEnd: yearEnd }, _count: true }),
     prisma.exportBatch.findMany({
@@ -448,6 +449,7 @@ complianceRouter.get("/amis", async (req, res) => {
       where: { dealId: { in: dealIds }, exportType: "amis_tlr_xlsx", reportingPeriodEnd: { lt: yearEnd } },
       _count: true,
     }),
+    carriedFromPrior(dealIds, year),
   ]);
 
   const countOf = new Map(valueCounts.map((c) => [c.dealId, c._count]));
@@ -487,6 +489,15 @@ complianceRouter.get("/amis", async (req, res) => {
       amisRecorded: latestFiling.get(d.id) ?? null,
     })),
     issues: issues.map((i) => ({ ...i, dealName: nameOf.get(i.dealId) })),
+    carried: {
+      ...carried,
+      ...Object.fromEntries(
+        (["projects", "amisIds", "transactionIds", "actualJobs"] as const).map((k) => [
+          k,
+          Object.fromEntries(Object.entries(carried[k]).map(([f, v]) => [f, Array.isArray(v) ? v.map((x) => ({ ...x, dealName: nameOf.get(x.dealId) })) : v])),
+        ])
+      ),
+    },
     history: priorExports
       .map((h) => ({ year: h.reportingPeriodEnd?.getUTCFullYear() ?? null, workbooks: h._count }))
       .sort((a, b) => (b.year ?? 0) - (a.year ?? 0)),

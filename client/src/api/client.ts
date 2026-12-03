@@ -512,7 +512,15 @@ export interface ComplianceAmis {
   }[];
   issues: TlrValidationIssue[];
   history: { year: number | null; workbooks: number }[];
+  carried: {
+    priorYear: number;
+    projects: { filed: number; matched: number; notEntered: CarriedItem[]; changed: CarriedItem[] };
+    amisIds: { filed: number; onFile: number; missing: CarriedItem[] };
+    transactionIds: { filed: number; unchanged: number; notEntered: CarriedItem[]; changed: CarriedItem[] };
+    actualJobs: { reported: number; changed: CarriedItem[] };
+  };
 }
+export interface CarriedItem { dealId: string; dealName?: string; qliciCode?: string; field: string; prior: string; current: string | null }
 
 export type CommitmentMetric = "areas_of_higher_distress" | "non_metropolitan" | "flexible_terms" | "unrelated_qalicbs";
 

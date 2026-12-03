@@ -32,13 +32,13 @@ export interface ValidationIssue {
 }
 
 type Values = Map<string, unknown>;
-const key = (fieldCode: string, qliciId: string | null) => `${qliciId ?? "deal"}::${fieldCode}`;
+export const key = (fieldCode: string, qliciId: string | null) => `${qliciId ?? "deal"}::${fieldCode}`;
 
 function periodEnd(year: number) {
   return new Date(Date.UTC(year, 11, 31));
 }
 
-async function loadValues(dealIds: string[], year: number) {
+export async function loadValues(dealIds: string[], year: number) {
   const rows = await prisma.structuredValue.findMany({
     where: { dealId: { in: dealIds }, reportingPeriodEnd: periodEnd(year) },
     select: {

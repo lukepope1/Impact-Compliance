@@ -266,6 +266,24 @@ Multi-CDE snapshot. It is a readiness summary, not a filing, and is a different 
 from the TLR. The CSV it used to export has been removed. Only the download route for old
 CSV batches remains, in `routes/amis.ts`.
 
+## Carried from last year
+
+The AMIS Reporting tab's "Carried from FY…" card checks what must carry over from last
+year's TLR so AMIS updates its existing records instead of creating new ones. Code:
+`server/src/lib/tlrCarried.ts`, returned as `carried` by `GET /api/compliance/amis`.
+
+Only projects and notes with TLR values saved for the prior year are counted.
+- **AMIS Project IDs matched:** this year's Project Number equals last year's.
+- **AMIS note IDs on file:** each note has its AMIS record number (from "Record AMIS IDs").
+- **Originator Transaction IDs unchanged:** compared on the value the export writes (the
+  entered id, or else the QLICI code). If none is entered yet and the QLICI code would differ
+  from last year, that's listed separately.
+- **Actual jobs already reported:** projects with an actual-jobs figure last year. A different
+  figure this year is listed, since AMIS doesn't allow those to be edited once reported.
+
+A value not entered yet this year is shown as "not entered", not as a mismatch. These are
+shown on the card only; they don't block sign-off or export.
+
 ## Known gaps
 
 - No automated tests. Highest-value first tests: export headers equal the catalog; derived

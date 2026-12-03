@@ -271,6 +271,7 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
               The concept's six New/Update CSV templates and XML output are not built yet.
             </p>
           </div>
+          <CarriedCard carried={data.carried} portal={portal} year={year} />
           <div className="card">
             <h2>Submission history</h2>
             {data.history.length === 0 && <p className="muted text-sm m-0">No workbooks generated for earlier years.</p>}
@@ -286,5 +287,58 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * What carries over from last year's filing, so AMIS updates its records rather than adding
+ * new ones (concept screen 5). Counts only projects and notes with values saved last year.
+ */
+function CarriedCard({ carried, portal, year }: { carried: AmisData["carried"]; portal: CompliancePortal; year: number }) {
+  const { projects, amisIds, transactionIds, actualJobs, priorYear } = carried;
+  const items = [
+    ...projects.changed.map((i) => ({ ...i, note: `changed from ${i.prior} to ${i.current}` })),
+    ...projects.notEntered.map((i) => ({ ...i, note: `not entered yet (last year ${i.prior})` })),
+    ...amisIds.missing.map((i) => ({ ...i, note: "AMIS record number not recorded" })),
+    ...transactionIds.changed.map((i) => ({ ...i, note: `changed from ${i.prior} to ${i.current}` })),
+    ...transactionIds.notEntered.map((i) => ({ ...i, note: `not entered yet; the workbook would use ${i.qliciCode} instead of last year's ${i.prior}` })),
+    ...actualJobs.changed.map((i) => ({ ...i, note: `${i.current} this year vs ${i.prior} reported, which can't be edited in AMIS` })),
+  ];
+  const row = (label: string, n: number, of: number) => (
+    <li className="d-flex justify-between">
+      <span>{label}</span>
+      <strong className={of === 0 ? "muted" : n === of ? "c-success" : "c-danger"}>{of === 0 ? "—" : `${n} / ${of}`}</strong>
+    </li>
+  );
+  const nothing = projects.filed + amisIds.filed + actualJobs.reported === 0;
+  return (
+    <div className="card">
+      <h2>Carried from FY{priorYear}</h2>
+      {nothing ? (
+        <p className="text-sm muted m-0">No TLR values saved for FY{priorYear}, so there's nothing to carry over.</p>
+      ) : (
+        <>
+          <ul className="date-list">
+            {row("AMIS Project IDs matched", projects.matched, projects.filed)}
+            {row("AMIS note IDs on file", amisIds.onFile, amisIds.filed)}
+            {row("Originator Transaction IDs unchanged", transactionIds.unchanged, transactionIds.filed)}
+            <li className="d-flex justify-between">
+              <span>Actual jobs already reported</span>
+              <strong>{actualJobs.reported} {actualJobs.reported === 1 ? "project" : "projects"}</strong>
+            </li>
+          </ul>
+          {items.length > 0 && (
+            <ul className="text-sm mb-0">
+              {items.map((i, n) => (
+                <li key={n}>
+                  <Link to={`/${portal}/deals/${i.dealId}/amis?year=${year}`}>{i.dealName ?? "Project"}</Link>
+                  {i.qliciCode ? ` · ${i.qliciCode}` : ""} · {i.field}: {i.note}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
   );
 }
