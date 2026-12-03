@@ -3,6 +3,7 @@ import type { RequirementInstanceStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { validateTlr } from "../lib/tlrValidation";
 import { PROJECT_NUMBER_FIELD } from "../lib/tlrScope";
+import { creditSchedule, reinvestmentWindow, testDates } from "../lib/allocationMetrics";
 
 /**
  * Portfolio-level data for the Compliance area (Overview, Projects, AMIS Reporting,
@@ -248,10 +249,91 @@ complianceRouter.get("/calendar", async (req, res) => {
         },
       ];
     }),
+    ...(await allocationEvents(req, from, to, now)),
   ].sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0));
 
   res.json({ from, to, events });
 });
+
+/**
+ * Deadlines generated from allocation records: credit allowance dates, six-monthly
+ * substantially-all tests and reinvestment deadlines per sub-CDE, and Form 8874-A and
+ * planned QEIs per allocation. Scoped like GET /allocations — a CDE sees its own.
+ */
+async function allocationEvents(req: Request, from: Date, to: Date, now: Date) {
+  const isImpact = req.user!.memberships.some((m) => ["impact_super_admin", "impact_compliance_manager", "impact_analyst"].includes(m.roleCode));
+  const orgIds = req.user!.memberships.map((m) => m.organizationId);
+  const subCdes = await prisma.subCde.findMany({
+    where: { allocation: isImpact ? {} : { allocateeOrganizationId: { in: orgIds } } },
+    include: {
+      allocation: { select: { round: true } },
+      qeis: true,
+      tests: { select: { testDate: true } },
+      cdeParticipation: {
+        include: {
+          deal: { select: { id: true, legalName: true, projectName: true } },
+          qlicis: { include: { payments: true } },
+        },
+      },
+    },
+  });
+
+  const events: {
+    id: string;
+    kind: "requirement" | "issue" | "compliance_end" | "allocation";
+    level: "project" | "sub_cde" | "allocation" | "cde";
+    date: Date;
+    title: string;
+    dealId: string | null;
+    dealName: string;
+    status: string;
+    owner: string | null;
+    rule: { cadence: string; category: string; dueRule: Record<string, unknown> } | null;
+    instanceId: string | null;
+  }[] = [];
+  const inRange = (d: Date) => d >= from && d <= to;
+  const ruleOf = (cadence: string, category: string) => ({ cadence, category, dueRule: {} });
+
+  for (const s of subCdes) {
+    const deal = s.cdeParticipation?.deal ?? null;
+    const label = `Sub-CDE ${s.code}${deal ? ` · ${deal.projectName ?? deal.legalName}` : ""}`;
+    const closed = s.qeis.filter((q) => !q.isPlanned);
+    const first = closed.sort((a, b) => a.qeiDate.getTime() - b.qeiDate.getTime())[0];
+    const base = { dealId: deal?.id ?? null, dealName: label, owner: null, instanceId: null };
+
+    for (const q of closed) {
+      creditSchedule(q.qeiDate, Number(q.amount), now).forEach((c) => {
+        if (inRange(c.date))
+          events.push({ ...base, id: `credit:${q.id}:${c.year}`, kind: "allocation", level: "sub_cde", date: c.date, title: `Credit allowance date (year ${c.year}, ${c.percent}%)`, status: c.allowed ? "complete" : "due", rule: ruleOf("annual", "QEI anniversary") });
+      });
+      const form = new Date(q.qeiDate.getTime() + 60 * DAY);
+      if (inRange(form))
+        events.push({ ...base, id: `8874a:${q.id}`, kind: "allocation", level: "allocation", date: form, title: `Form 8874-A to investor (${s.allocation.round})`, status: q.form8874aSentAt ? "complete" : form < now ? "overdue" : "due", rule: ruleOf("per QEI", "Within 60 days of QEI") });
+    }
+    for (const q of s.qeis.filter((x) => x.isPlanned)) {
+      if (inRange(q.qeiDate))
+        events.push({ ...base, id: `qei:${q.id}`, kind: "allocation", level: "allocation", date: q.qeiDate, title: `Planned QEI · ${s.allocation.round}`, status: "due", rule: ruleOf("one-time", "Planned QEI") });
+    }
+    if (first) {
+      const recorded = new Set(s.tests.map((t) => t.testDate.toISOString().slice(0, 10)));
+      for (const t of testDates(first.qeiDate, addDays(to, 1))) {
+        if (!inRange(t)) continue;
+        const done = recorded.has(t.toISOString().slice(0, 10));
+        events.push({ ...base, id: `test:${s.id}:${t.toISOString().slice(0, 10)}`, kind: "allocation", level: "sub_cde", date: t, title: "Substantially-all test", status: done ? "complete" : t < now ? "overdue" : "due", rule: ruleOf("semiannual", "06/30 and 12/31") });
+      }
+      for (const qlici of s.cdeParticipation?.qlicis ?? []) {
+        for (const p of qlici.payments.filter((x) => Number(x.principal) > 0)) {
+          const w = reinvestmentWindow(p.paymentDate, Number(p.principal), first.qeiDate, now);
+          if (!w.exempt && inRange(w.deadline))
+            events.push({ ...base, id: `reinvest:${p.id}`, kind: "allocation", level: "sub_cde", date: w.deadline, title: "Reinvestment deadline", status: w.daysLeft < 0 ? "overdue" : "due", rule: ruleOf("12 months after repayment", "Reinvestment") });
+        }
+      }
+    }
+  }
+  return events;
+}
+
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
 
 /**
  * The document checklist: one row per deal, one column per requirement, for a reporting

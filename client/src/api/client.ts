@@ -463,11 +463,11 @@ export interface ComplianceProject {
 
 export interface ComplianceEvent {
   id: string;
-  kind: "requirement" | "issue" | "compliance_end";
-  level: "project";
+  kind: "requirement" | "issue" | "compliance_end" | "allocation";
+  level: "project" | "sub_cde" | "allocation" | "cde";
   date: string;
   title: string;
-  dealId: string;
+  dealId: string | null;
   dealName: string;
   status: "complete" | "overdue" | "due";
   owner: string | null;
@@ -507,6 +507,84 @@ export interface ComplianceAmis {
   }[];
   issues: TlrValidationIssue[];
   history: { year: number | null; workbooks: number }[];
+}
+
+export type CommitmentMetric = "areas_of_higher_distress" | "non_metropolitan" | "flexible_terms" | "unrelated_qalicbs";
+
+export interface AllocationCommitmentRow {
+  id: string;
+  metric: CommitmentMetric;
+  label: string;
+  targetPercent: number;
+  sourceNote: string | null;
+  qualifyingDollars: number;
+  knownDollars: number;
+  totalDollars: number;
+  percent: number | null;
+  qualifyingDeals: number;
+  unknownDeals: number;
+  met: boolean;
+  shortfall: number;
+}
+
+export interface CreditDateRow {
+  year: number;
+  date: string;
+  percent: number;
+  amount: number;
+  allowed: boolean;
+}
+
+export interface SubCdeRow {
+  id: string;
+  code: string;
+  legalName: string | null;
+  status: "planned" | "active" | "unwinding" | "ended";
+  investorName: string | null;
+  certificationDate: string | null;
+  notes: string | null;
+  deal: { id: string; dealCode: string; legalName: string; projectName: string | null } | null;
+  cdeParticipationId: string | null;
+  qeis: { id: string; qeiDate: string; amount: number; investorName: string | null; isPlanned: boolean; form8874aSentAt: string | null }[];
+  qeiDate: string | null;
+  qeiAmount: number;
+  planned: boolean;
+  qliciOriginal: number;
+  qliciOutstanding: number;
+  qliciSplits: { id: string; code: string; noteClass: string | null; amount: number }[];
+  substantiallyAll: number | null;
+  complianceYear: number | null;
+  periodEnd: string | null;
+  periodComplete: boolean;
+  credits: CreditDateRow[];
+  tests: { id: string; testDate: string; qliciAmount: number; qeiAmount: number; percent: number; passed: boolean; note: string | null }[];
+  testsMissing: string[];
+  repayments: { qliciCode: string; paymentDate: string; principal: number; deadline: string; daysLeft: number; exempt: boolean }[];
+  form8874aOutstanding: { qeiId: string; qeiDate: string }[];
+}
+
+export interface AllocationDetail {
+  id: string;
+  round: string;
+  amount: number;
+  controlNumber: string | null;
+  agreementEffectiveDate: string | null;
+  qeiIssuanceDeadline: string | null;
+  serviceArea: string | null;
+  status: "active" | "fully_issued" | "closed";
+  notes: string | null;
+  allocatee: { id: string; legalName: string };
+  issued: number;
+  plannedAmount: number;
+  remaining: number;
+  qliciOutstanding: number;
+  investors: number;
+  creditsAllowed: number;
+  creditsTotal: number;
+  upcomingCredits: CreditDateRow[];
+  commitments: AllocationCommitmentRow[];
+  subCdes: SubCdeRow[];
+  threshold: number;
 }
 
 export interface PortfolioSummary {
@@ -802,6 +880,37 @@ export const api = {
     request<{ events: ComplianceEvent[] }>(`/compliance/calendar?from=${from}&to=${to}`),
   getComplianceDocuments: (year: number) => request<ComplianceDocuments>(`/compliance/documents?year=${year}`),
   getComplianceAmis: (year: number) => request<ComplianceAmis>(`/compliance/amis?year=${year}`),
+
+  listAllocations: () => request<AllocationDetail[]>("/allocations"),
+  createAllocation: (data: {
+    allocateeOrganizationId: string;
+    round: string;
+    amount: number;
+    controlNumber?: string | null;
+    agreementEffectiveDate?: string | null;
+    qeiIssuanceDeadline?: string | null;
+    serviceArea?: string | null;
+  }) => request<{ id: string }>("/allocations", { method: "POST", body: JSON.stringify(data) }),
+  setAllocationCommitments: (
+    allocationId: string,
+    commitments: { metric: CommitmentMetric; targetPercent: number | null; sourceNote?: string | null }[]
+  ) => request<AllocationDetail>(`/allocations/${allocationId}/commitments`, { method: "PUT", body: JSON.stringify({ commitments }) }),
+  listLinkableDeals: (allocationId: string) =>
+    request<{ cdeParticipationId: string; deal: { id: string; dealCode: string; legalName: string; projectName: string | null } }[]>(
+      `/allocations/${allocationId}/linkable-deals`
+    ),
+  createSubCde: (
+    allocationId: string,
+    data: { code: string; legalName?: string | null; investorName?: string | null; cdeParticipationId?: string | null; status?: string }
+  ) => request<{ id: string }>(`/allocations/${allocationId}/sub-cdes`, { method: "POST", body: JSON.stringify(data) }),
+  createQei: (subCdeId: string, data: { qeiDate: string; amount: number; investorName?: string | null; isPlanned?: boolean }) =>
+    request<{ id: string }>(`/allocations/sub-cdes/${subCdeId}/qeis`, { method: "POST", body: JSON.stringify(data) }),
+  markForm8874aSent: (qeiId: string, sentOn: string) =>
+    request<{ id: string }>(`/allocations/qeis/${qeiId}`, { method: "PATCH", body: JSON.stringify({ form8874aSentAt: sentOn }) }),
+  recordSubstantiallyAllTest: (subCdeId: string, testDate: string) =>
+    request<{ id: string }>(`/allocations/sub-cdes/${subCdeId}/tests`, { method: "POST", body: JSON.stringify({ testDate }) }),
+  recordQliciPayment: (data: { qliciId: string; paymentDate: string; principal: number; interest: number; note?: string | null }) =>
+    request<{ id: string }>("/allocations/qlici-payments", { method: "POST", body: JSON.stringify(data) }),
 
   getTlrWorkspace: (dealId: string, year: number) => request<TlrWorkspace>(`/deals/${dealId}/tlr?year=${year}`),
   saveTlrValues: (

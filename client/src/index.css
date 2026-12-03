@@ -1098,3 +1098,56 @@ table.checklist th { font-size: 11px; }
   .timeline-label { width: 110px; }
   .cal-cell { min-height: 64px; }
 }
+
+/* ---------- Allocations & QEIs ---------- */
+
+.alloc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.alloc-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-weight: 400;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+}
+.alloc-card:hover:not(:disabled) { background: var(--surface); border-color: var(--brand); }
+.alloc-card.is-selected { border: 2px solid var(--brand); padding: 13px 15px; }
+
+.alloc-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.alloc-facts .field { margin-bottom: 0; }
+
+tr.row-planned td { background: var(--bg); }
+
+/* Two-column form on wide screens, one column on narrow. */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; align-items: end; }
+.form-grid label { margin-bottom: 0; }
+
+.reinvest { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; margin-top: 10px; background: var(--warning-bg); }
+.reinvest.is-urgent { border-color: var(--danger); background: var(--danger-bg); }
+.reinvest p { margin-top: 4px; }
+
+.stat-card.stat-warning-top, .stat-card.stat-success-top { border-top-width: 3px; }
+.stat-card.stat-warning-top { border-top-color: var(--warning); }
+.stat-card.stat-success-top { border-top-color: var(--success); }
+
+/* Commitment bars: fill is the current position, the tick is the Allocation Agreement target. */
+.commit-block { padding: 12px 0; border-top: 1px solid var(--border); }
+.commit-block:first-of-type { border-top: none; }
+.commit-row { display: grid; grid-template-columns: minmax(150px, 1.2fr) 2fr auto auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 13px; }
+.commit-track { position: relative; height: 8px; background: var(--bg); border-radius: 999px; }
+.commit-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--success); border-radius: 999px; }
+.commit-fill.is-behind { background: var(--danger); }
+.commit-target { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+.commit-value { white-space: nowrap; color: var(--text-muted); }
+@media (max-width: 640px) {
+  .commit-row { grid-template-columns: 1fr auto; }
+  .commit-track { grid-column: 1 / -1; order: 3; }
+}
+
+/* Calendar events tinted by level, matching the level tags. */
+.cal-event.lv-sub_cde { background: var(--info-bg); border-color: #c6dbf3; }
+.cal-event.lv-allocation { background: var(--danger-bg); border-color: #f3c9c6; }

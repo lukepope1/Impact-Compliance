@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type ComplianceAmis, type ComplianceEvent, type ComplianceProject } from "../../api/client";
+import { api, type AllocationDetail, type ComplianceAmis, type ComplianceEvent, type ComplianceProject } from "../../api/client";
 import { useReportingYear } from "../shared/ReportingYear";
-import { fmtDate, type CompliancePortal } from "./complianceShared";
+import { fmtDate, fmtMillions, type CompliancePortal } from "./complianceShared";
 
 /**
  * The landing page of the Compliance area (concept screen 2).
@@ -17,6 +17,7 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
   const [projects, setProjects] = useState<ComplianceProject[] | null>(null);
   const [amis, setAmis] = useState<ComplianceAmis | null>(null);
   const [events, setEvents] = useState<ComplianceEvent[] | null>(null);
+  const [allocations, setAllocations] = useState<AllocationDetail[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const base = `/${portal}/compliance`;
 
@@ -29,17 +30,31 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
       api.getComplianceProjects(year),
       api.getComplianceAmis(year),
       api.getComplianceCalendar(from.toISOString().slice(0, 10), to.toISOString().slice(0, 10)),
+      api.listAllocations(),
     ])
-      .then(([p, a, c]) => {
+      .then(([p, a, c, al]) => {
         setProjects(p.projects);
         setAmis(a);
         setEvents(c.events);
+        setAllocations(al);
       })
       .catch((e) => setError(String(e.message ?? e)));
   }, [year]);
 
   if (error) return <div className="alert alert-error">{error}</div>;
-  if (!projects || !amis || !events) return <p className="muted is-loading">Loading…</p>;
+  if (!projects || !amis || !events || !allocations) return <p className="muted is-loading">Loading…</p>;
+
+  const commitments = allocations.flatMap((a) => a.commitments.map((c) => ({ ...c, round: a.round })));
+  const commitmentsMet = commitments.filter((c) => c.met).length;
+  const behind = commitments.filter((c) => c.percent !== null && !c.met);
+  const activeSubs = allocations.flatMap((a) =>
+    a.subCdes.filter((s) => !s.planned && s.substantiallyAll !== null).map((s) => ({ ...s, threshold: a.threshold }))
+  );
+  const passing = activeSubs.filter((s) => (s.substantiallyAll ?? 0) >= s.threshold);
+  const lowest = activeSubs.length ? Math.min(...activeSubs.map((s) => s.substantiallyAll ?? 0)) : null;
+  const reinvesting = allocations.flatMap((a) =>
+    a.subCdes.flatMap((s) => s.repayments.filter((r) => !r.exempt).map((r) => ({ ...r, code: s.code })))
+  );
 
   const reviewKey = portal === "cde" ? "awaitingCdeReview" : "awaitingImpactReview";
   const overdue = projects.filter((p) => p.reportStatus === "overdue");
@@ -59,6 +74,20 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
       text: `${p.name}: ${p.nextItem?.title ?? "a requirement"} was due ${fmtDate(p.nextItem?.dueDate)}.`,
       link: `/${portal}/deals/${p.id}`,
       linkLabel: "Open deal",
+    })),
+    ...behind.map((c) => ({
+      tone: "warning",
+      title: "Commitment",
+      text: `${c.round} ${c.label.toLowerCase()} at ${c.percent}% vs ${c.targetPercent}%. About ${fmtMillions(c.shortfall)} more needs to qualify.`,
+      link: `${base}/allocations`,
+      linkLabel: "Open allocation",
+    })),
+    ...reinvesting.map((r) => ({
+      tone: r.daysLeft < 60 ? "danger" : "warning",
+      title: "Reinvestment",
+      text: `Sub-CDE ${r.code} must reinvest ${fmtMillions(r.principal)} of repaid principal by ${fmtDate(r.deadline)} (${r.daysLeft} days).`,
+      link: `${base}/allocations`,
+      linkLabel: "Track",
     })),
     ...(errors > 0
       ? [{ tone: "danger", title: "AMIS validation", text: `${errors} ${errors === 1 ? "error" : "errors"} in FY${year} TLR data would block export.`, link: `${base}/amis?year=${year}`, linkLabel: "Review" }]
@@ -80,16 +109,22 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
           <div className="stat-value c-danger">{overdue.length}</div>
           <div className="text-sm muted">{issues} open {issues === 1 ? "issue" : "issues"} across the portfolio</div>
         </Link>
-        <div className="stat-card stat-pending">
+        <Link className={`stat-card ${behind.length ? "stat-warning-top" : "stat-success-top"}`} to={`${base}/allocations`}>
           <div className="stat-label">Allocation Agreement commitments</div>
-          <div className="stat-value muted">—</div>
-          <div className="text-sm muted">Needs allocation records</div>
-        </div>
-        <div className="stat-card stat-pending">
+          <div className="stat-value">{commitments.length ? `${commitmentsMet} of ${commitments.length} met` : "—"}</div>
+          <div className="text-sm muted">
+            {commitments.length === 0
+              ? "No targets entered"
+              : behind.length
+                ? `${behind[0].round} ${behind[0].label.toLowerCase()} behind target`
+                : "All on target"}
+          </div>
+        </Link>
+        <Link className={`stat-card ${passing.length < activeSubs.length ? "stat-danger" : "stat-success-top"}`} to={`${base}/allocations`}>
           <div className="stat-label">Substantially-all tests</div>
-          <div className="stat-value muted">—</div>
-          <div className="text-sm muted">Needs sub-CDE and QEI records</div>
-        </div>
+          <div className="stat-value">{activeSubs.length ? `${passing.length} of ${activeSubs.length} passing` : "—"}</div>
+          <div className="text-sm muted">{lowest === null ? "No QEIs closed yet" : `Lowest ${lowest.toFixed(1)}%`}</div>
+        </Link>
         <Link className="stat-card stat-info" to={`${base}/amis?year=${year}`}>
           <div className="stat-label">FY{year} TLR to CDFI Fund</div>
           <div className="stat-value">{readinessPct}% exported</div>
@@ -103,11 +138,38 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
             <div className="d-flex justify-between items-baseline">
               <h2 className="m-0 c-brand">Allocation Agreement commitments</h2>
             </div>
-            <div className="empty-state">
-              Commitments such as areas of higher distress, non-metropolitan counties and unrelated QALICBs are
-              measured per allocation. They will be calculated here from project TLR data once allocations, sub-CDEs
-              and QEIs are recorded under <Link to={`${base}/allocations?year=${year}`}>Allocations &amp; QEIs</Link>.
-            </div>
+            <p className="text-sm muted mt-4">Calculated from project TLR data · QLICI-dollar weighted</p>
+            {allocations.length === 0 && (
+              <div className="empty-state">
+                No allocations recorded yet. Add them under <Link to={`${base}/allocations`}>Allocations &amp; QEIs</Link>.
+              </div>
+            )}
+            {allocations.map((a) => (
+              <div key={a.id} className="commit-block">
+                <div className="d-flex justify-between items-baseline flex-wrap gap-8">
+                  <strong>{a.round} allocation</strong>
+                  <span className="text-sm muted">
+                    {fmtMillions(a.amount)} · {a.subCdes.filter((s) => !s.planned).length} sub-CDEs
+                  </span>
+                </div>
+                {a.commitments.length === 0 && <p className="text-sm muted">No targets entered.</p>}
+                {a.commitments.map((c) => (
+                  <div key={c.id} className="commit-row">
+                    <span className="commit-label">{c.label}</span>
+                    <span className="commit-track">
+                      <span className={`commit-fill ${c.met ? "" : "is-behind"}`} style={{ width: `${Math.min(100, c.percent ?? 0)}%` }} />
+                      <span className="commit-target" style={{ left: `${c.targetPercent}%` }} />
+                    </span>
+                    <span className="commit-value">
+                      {c.percent === null ? "—" : `${c.percent}%`} · target ≥{c.targetPercent}%
+                    </span>
+                    <span className={`badge ${c.percent === null ? "badge-neutral" : c.met ? "badge-success" : "badge-danger"}`}>
+                      {c.percent === null ? "No data" : c.met ? "Met" : "Behind"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
           </div>
 
           <div className="card">

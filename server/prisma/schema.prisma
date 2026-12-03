@@ -426,6 +426,7 @@ model Organization {
   issueNotes             IssueNote[]
   notifications          Notification[]
   auditEvents            AuditEvent[]
+  allocations            Allocation[]
 
   @@map("organizations")
 }
@@ -600,6 +601,7 @@ model CdeParticipation {
   shareSnapshotsControlled  SharedOutcomeSnapshot[]
   snapshotApprovals         CdeSnapshotApproval[]
   exportBatches              ExportBatch[]
+  subCde                     SubCde?
 
   @@unique([dealId, cdeOrganizationId])
   @@map("cde_participations")
@@ -646,6 +648,7 @@ model Qlici {
 
   disbursements      Disbursement[]
   structuredValues   StructuredValue[]
+  payments           QliciPayment[]
 
   @@unique([dealId, cdeParticipationId, qliciCode])
   @@map("qlicis")
@@ -1491,4 +1494,149 @@ model AuditEvent {
   @@index([dealId, occurredAt(sort: Desc)])
   @@index([objectType, objectId, occurredAt(sort: Desc)])
   @@map("audit_events")
+}
+
+// ---------- Allocations, sub-CDEs and QEIs ----------
+//
+// The CDE-level structure the platform had no record of: an NMTC allocation awarded to an
+// allocatee, the sub-CDEs it is sub-allocated to, and the QEIs made into each sub-CDE. The
+// concept runs one sub-CDE, one QEI and one project per deal, so recapture periods, credit
+// dates and substantially-all tests are all tracked per sub-CDE.
+
+enum AllocationStatus {
+  active
+  fully_issued
+  closed
+}
+
+// The Allocation Agreement commitments the concept tracks. Each is measured from TLR fields
+// the platform already stores (see lib/allocationMetrics.ts), weighted by QLICI dollars, so
+// a position is calculated rather than typed in.
+enum CommitmentMetric {
+  areas_of_higher_distress
+  non_metropolitan
+  flexible_terms
+  unrelated_qalicbs
+}
+
+enum SubCdeStatus {
+  planned
+  active
+  unwinding
+  ended
+}
+
+model Allocation {
+  id                       String           @id @default(uuid())
+  allocateeOrganizationId  String           @map("allocatee_organization_id")
+  allocateeOrganization    Organization     @relation(fields: [allocateeOrganizationId], references: [id])
+  // The award round as the CDFI Fund names it, e.g. "CY2022".
+  round                    String
+  amount                   Decimal          @db.Decimal(18, 2)
+  controlNumber            String?          @map("control_number")
+  agreementEffectiveDate   DateTime?        @map("agreement_effective_date") @db.Date
+  qeiIssuanceDeadline      DateTime?        @map("qei_issuance_deadline") @db.Date
+  serviceArea              String?          @map("service_area")
+  status                   AllocationStatus @default(active)
+  notes                    String?
+  createdAt                DateTime         @default(now()) @map("created_at")
+  updatedAt                DateTime         @updatedAt @map("updated_at")
+
+  commitments  AllocationCommitment[]
+  subCdes      SubCde[]
+
+  @@unique([allocateeOrganizationId, round])
+  @@map("allocations")
+}
+
+model AllocationCommitment {
+  id             String           @id @default(uuid())
+  allocationId   String           @map("allocation_id")
+  allocation     Allocation       @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+  metric         CommitmentMetric
+  // Percent of QLICI dollars, as entered from the Allocation Agreement (75 means 75%).
+  targetPercent  Decimal          @map("target_percent") @db.Decimal(6, 2)
+  sourceNote     String?          @map("source_note")
+
+  @@unique([allocationId, metric])
+  @@map("allocation_commitments")
+}
+
+// A sub-CDE stands on its own rather than being folded into CdeParticipation, because one
+// exists before its project does: the concept's planned "22-10" has a QEI date and amount but
+// no deal yet. Once matched it links one-to-one to the deal's CDE participation, which is
+// where that deal's QLICIs already hang.
+model SubCde {
+  id                  String            @id @default(uuid())
+  allocationId        String            @map("allocation_id")
+  allocation          Allocation        @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+  // The CDE's own numbering, e.g. "22-01".
+  code                String
+  legalName           String?           @map("legal_name")
+  status              SubCdeStatus      @default(planned)
+  investorName        String?           @map("investor_name")
+  certificationDate   DateTime?         @map("certification_date") @db.Date
+  cdeParticipationId  String?           @unique @map("cde_participation_id")
+  cdeParticipation    CdeParticipation? @relation(fields: [cdeParticipationId], references: [id], onDelete: SetNull)
+  notes               String?
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+
+  qeis   Qei[]
+  tests  SubstantiallyAllTest[]
+
+  @@unique([allocationId, code])
+  @@map("sub_cdes")
+}
+
+// A QEI is planned until it closes. A planned one carries the intended date and amount so
+// the calendar and the checklist before issuance can work from it.
+model Qei {
+  id               String    @id @default(uuid())
+  subCdeId         String    @map("sub_cde_id")
+  subCde           SubCde    @relation(fields: [subCdeId], references: [id], onDelete: Cascade)
+  qeiDate          DateTime  @map("qei_date") @db.Date
+  amount           Decimal   @db.Decimal(18, 2)
+  investorName     String?   @map("investor_name")
+  isPlanned        Boolean   @default(false) @map("is_planned")
+  // Form 8874-A must reach the investor within 60 days of the QEI.
+  form8874aSentAt  DateTime? @map("form_8874a_sent_at") @db.Date
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@index([subCdeId, qeiDate])
+  @@map("qeis")
+}
+
+// A substantially-all test is a point-in-time result, so it is stored as recorded rather
+// than recomputed: later repayments must not rewrite a test that has already been passed.
+model SubstantiallyAllTest {
+  id           String   @id @default(uuid())
+  subCdeId     String   @map("sub_cde_id")
+  subCde       SubCde   @relation(fields: [subCdeId], references: [id], onDelete: Cascade)
+  testDate     DateTime @map("test_date") @db.Date
+  qliciAmount  Decimal  @map("qlici_amount") @db.Decimal(18, 2)
+  qeiAmount    Decimal  @map("qei_amount") @db.Decimal(18, 2)
+  percent      Decimal  @db.Decimal(7, 3)
+  passed       Boolean
+  note         String?
+  recordedAt   DateTime @default(now()) @map("recorded_at")
+
+  @@unique([subCdeId, testDate])
+  @@map("substantially_all_tests")
+}
+
+// The QLICI payment ledger. Repaid principal starts the 12-month reinvestment clock, and
+// balances are derived from it instead of being re-entered every year.
+model QliciPayment {
+  id           String   @id @default(uuid())
+  qliciId      String   @map("qlici_id")
+  qlici        Qlici    @relation(fields: [qliciId], references: [id], onDelete: Cascade)
+  paymentDate  DateTime @map("payment_date") @db.Date
+  principal    Decimal  @default(0) @db.Decimal(18, 2)
+  interest     Decimal  @default(0) @db.Decimal(18, 2)
+  note         String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([qliciId, paymentDate])
+  @@map("qlici_payments")
 }

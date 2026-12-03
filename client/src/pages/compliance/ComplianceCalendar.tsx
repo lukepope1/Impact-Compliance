@@ -16,10 +16,11 @@ import { fmtDate, type CompliancePortal } from "./complianceShared";
 type View = "month" | "list";
 const LEVELS = [
   { key: "cde", label: "CDE", note: "Allocatee obligations", available: false },
-  { key: "allocation", label: "Allocation", note: "Allocation Agreement, investors", available: false },
-  { key: "sub_cde", label: "Sub-CDE", note: "QEIs, tests, recapture", available: false },
+  { key: "allocation", label: "Allocation", note: "Form 8874-A, planned QEIs", available: true },
+  { key: "sub_cde", label: "Sub-CDE", note: "Credits, tests, reinvestment", available: true },
   { key: "project", label: "Project", note: "QALICB reporting, deadlines", available: true },
 ];
+const LEVEL_LABEL: Record<string, string> = Object.fromEntries(LEVELS.map((l) => [l.key, l.label]));
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -53,6 +54,8 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
   const [events, setEvents] = useState<ComplianceEvent[] | null>(null);
   const [upcoming, setUpcoming] = useState<ComplianceEvent[]>([]);
   const [selected, setSelected] = useState<ComplianceEvent | null>(null);
+  const [shown, setShown] = useState<Record<string, boolean>>({ allocation: true, sub_cde: true, project: true });
+  const visible = (e: ComplianceEvent) => shown[e.level] !== false;
   const [error, setError] = useState<string | null>(null);
 
   const monthEnd = useMemo(() => new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0)), [month]);
@@ -94,7 +97,8 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
     return day >= 1 && day <= daysInMonth ? day : null;
   });
   const byDay = new Map<number, ComplianceEvent[]>();
-  for (const e of events ?? []) {
+  const monthEvents = (events ?? []).filter(visible);
+  for (const e of monthEvents) {
     const d = new Date(e.date).getUTCDate();
     byDay.set(d, [...(byDay.get(d) ?? []), e]);
   }
@@ -102,12 +106,14 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
   const isThisMonth = today.getUTCFullYear() === month.getUTCFullYear() && today.getUTCMonth() === month.getUTCMonth();
 
   // The rule table summarises how each kind of deadline is generated, from the rules in use.
-  const rules = new Map<string, { title: string; cadence: string; category: string; count: number }>();
+  const rules = new Map<string, { title: string; cadence: string; category: string; level: string; count: number }>();
   for (const e of [...(events ?? []), ...upcoming]) {
     if (!e.rule) continue;
-    const r = rules.get(e.title) ?? { title: e.title, cadence: e.rule.cadence, category: e.rule.category, count: 0 };
+    // Credit dates differ only by year number in the title, so they share one rule row.
+    const ruleKey = e.title.replace(/\(year \d+, \d+%\)/, "").trim();
+    const r = rules.get(ruleKey) ?? { title: ruleKey, cadence: e.rule.cadence, category: e.rule.category, level: e.level, count: 0 };
     r.count++;
-    rules.set(e.title, r);
+    rules.set(ruleKey, r);
   }
 
   return (
@@ -129,7 +135,7 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
                 <h2 className="m-0">{month.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}</h2>
               </div>
               <div className="d-flex items-center gap-8">
-                <span className="text-sm muted">{events ? `${events.length} ${events.length === 1 ? "deadline" : "deadlines"}` : ""}</span>
+                <span className="text-sm muted">{events ? `${monthEvents.length} ${monthEvents.length === 1 ? "deadline" : "deadlines"} shown` : ""}</span>
                 <div className="segmented" role="group" aria-label="Calendar view">
                   <button className={view === "month" ? "active" : ""} onClick={() => setView("month")}>Month</button>
                   <button className={view === "list" ? "active" : ""} onClick={() => setView("list")}>List</button>
@@ -152,7 +158,7 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
                         {(byDay.get(day) ?? []).map((e) => (
                           <button
                             key={e.id}
-                            className={`cal-event ev-${e.status} ${selected?.id === e.id ? "is-selected" : ""}`}
+                            className={`cal-event ev-${e.status} lv-${e.level} ${selected?.id === e.id ? "is-selected" : ""}`}
                             onClick={() => setSelected(e)}
                             title={`${e.title} · ${e.dealName}`}
                           >
@@ -169,15 +175,15 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
                 <table>
                   <thead><tr><th>Date</th><th>Deadline</th><th>Project</th><th>Status</th></tr></thead>
                   <tbody>
-                    {events.map((e) => (
+                    {monthEvents.map((e) => (
                       <tr key={e.id} className={`row-selectable ${selected?.id === e.id ? "is-selected" : ""}`} onClick={() => setSelected(e)}>
                         <td>{fmtDate(e.date)}</td>
-                        <td>{e.title}</td>
+                        <td>{e.title} <span className={`level-tag level-${e.level}`}>{LEVEL_LABEL[e.level]}</span></td>
                         <td>{e.dealName}</td>
                         <td><span className={`badge ${e.status === "overdue" ? "badge-danger" : e.status === "complete" ? "badge-success" : "badge-neutral"}`}>{humanize(e.status)}</span></td>
                       </tr>
                     ))}
-                    {events.length === 0 && <tr><td className="state-cell" colSpan={4}>Nothing due this month.</td></tr>}
+                    {monthEvents.length === 0 && <tr><td className="state-cell" colSpan={4}>Nothing due this month.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -190,20 +196,26 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
             <h2>Show</h2>
             {LEVELS.map((l) => (
               <label key={l.key} className={`level-filter ${l.available ? "" : "is-unavailable"}`}>
-                <input type="checkbox" checked={l.available} disabled readOnly />
+                <input
+                  type="checkbox"
+                  checked={l.available && shown[l.key] !== false}
+                  disabled={!l.available}
+                  onChange={(e) => setShown({ ...shown, [l.key]: e.target.checked })}
+                />
                 <span className={`level-tag level-${l.key}`}>{l.label}</span>
-                <span className="text-sm">{l.note}</span>
+                <span className="text-sm flex-1">{l.note}</span>
+                <span className="text-sm muted">{l.available ? [...(events ?? []), ...upcoming].filter((e) => e.level === l.key).length : ""}</span>
               </label>
             ))}
             <p className="text-sm muted mb-0">
-              CDE, allocation and sub-CDE deadlines need allocation and QEI records, which aren't recorded yet.
+              CDE-level obligations (advisory board, audit, annual report) aren't recorded yet.
             </p>
           </div>
 
           {selected && (
             <div className="card">
               <div className="d-flex gap-8">
-                <span className="level-tag level-project">Project</span>
+                <span className={`level-tag level-${selected.level}`}>{LEVEL_LABEL[selected.level]}</span>
                 <span className={`badge ${selected.status === "overdue" ? "badge-danger" : selected.status === "complete" ? "badge-success" : "badge-warning"}`}>{humanize(selected.status)}</span>
               </div>
               <h3 className="mt-8">{selected.dealName} · {selected.title}</h3>
@@ -217,7 +229,8 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
               )}
               <div className="btn-row">
                 {selected.instanceId && <Link className="btn" to={`/${portal}/deals/${selected.dealId}/deadlines`}>Open deadlines</Link>}
-                <Link className="btn btn-secondary" to={`/${portal}/deals/${selected.dealId}`}>Open deal</Link>
+                {selected.kind === "allocation" && <Link className="btn" to={`/${portal}/compliance/allocations`}>Open Allocations &amp; QEIs</Link>}
+                {selected.dealId && <Link className="btn btn-secondary" to={`/${portal}/deals/${selected.dealId}`}>Open deal</Link>}
               </div>
             </div>
           )}
@@ -226,7 +239,7 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
             <h2>Next six months</h2>
             {upcoming.length === 0 && <p className="muted text-sm m-0">Nothing scheduled.</p>}
             <ul className="date-list">
-              {upcoming.slice(0, 10).map((e) => (
+              {upcoming.filter(visible).slice(0, 10).map((e) => (
                 <li key={e.id}>
                   <span className="date-list-date">{fmtDate(e.date).slice(0, 5)}</span>
                   <span className="date-list-title">{e.title} · <span className="muted">{e.dealName}</span></span>
@@ -251,7 +264,7 @@ export default function ComplianceCalendar({ portal }: { portal: CompliancePorta
                   <td>{r.title}</td>
                   <td>{humanize(r.category)}</td>
                   <td>{humanize(r.cadence)}</td>
-                  <td><span className="level-tag level-project">Project</span></td>
+                  <td><span className={`level-tag level-${r.level}`}>{LEVEL_LABEL[r.level]}</span></td>
                   <td className="ta-right">{r.count}</td>
                 </tr>
               ))}

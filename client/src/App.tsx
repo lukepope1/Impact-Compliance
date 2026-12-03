@@ -59,7 +59,7 @@ export default function App() {
           <Route path="compliance" element={<ComplianceLayout portal="impact" />}>
             <Route index element={<ComplianceOverview portal="impact" />} />
             <Route path="projects" element={<ComplianceProjects portal="impact" />} />
-            <Route path="allocations" element={<ComplianceAllocations />} />
+            <Route path="allocations" element={<ComplianceAllocations portal="impact" />} />
             <Route path="amis" element={<ComplianceAmis portal="impact" />} />
             <Route path="calendar" element={<ComplianceCalendar portal="impact" />} />
             <Route path="documents" element={<ComplianceDocuments portal="impact" />} />
@@ -111,7 +111,7 @@ export default function App() {
           <Route path="compliance" element={<ComplianceLayout portal="cde" />}>
             <Route index element={<ComplianceOverview portal="cde" />} />
             <Route path="projects" element={<ComplianceProjects portal="cde" />} />
-            <Route path="allocations" element={<ComplianceAllocations />} />
+            <Route path="allocations" element={<ComplianceAllocations portal="cde" />} />
             <Route path="amis" element={<ComplianceAmis portal="cde" />} />
             <Route path="calendar" element={<ComplianceCalendar portal="cde" />} />
             <Route path="documents" element={<ComplianceDocuments portal="cde" />} />
