@@ -32,7 +32,8 @@ interface ServiceSpec {
 
 interface DealDemoSpec {
   dealCode: string;
-  qlici?: { code: string; noteClass: string; originalPrincipal: number };
+  // qliciDate: the demo QLICI closes the same day as its sub-CDE's QEI, like the seed's Millennium notes.
+  qlici?: { code: string; noteClass: string; originalPrincipal: number; qliciDate: string };
   jobs: JobSpec[];
   services: ServiceSpec[];
   /** Only the metrics this deal actually committed to — a deal needn't commit to every measure. */
@@ -43,7 +44,7 @@ interface DealDemoSpec {
 const SPECS: DealDemoSpec[] = [
   {
     dealCode: "RIVER-2025",
-    qlici: { code: "RIVER-QLICI-A", noteClass: "A", originalPrincipal: 8_500_000 },
+    qlici: { code: "RIVER-QLICI-A", noteClass: "A", originalPrincipal: 8_500_000, qliciDate: "2025-03-14" },
     jobs: [
       { jobTitle: "Production Operator", fteCount: 34, jobStatus: "created", accessibleToLicLip: true },
       { jobTitle: "Maintenance Technician", fteCount: 6, jobStatus: "created", accessibleToLicLip: true },
@@ -68,7 +69,7 @@ const SPECS: DealDemoSpec[] = [
   },
   {
     dealCode: "HARBOR-2026",
-    qlici: { code: "HARBOR-QLICI-A", noteClass: "A", originalPrincipal: 6_200_000 },
+    qlici: { code: "HARBOR-QLICI-A", noteClass: "A", originalPrincipal: 6_200_000, qliciDate: "2026-05-01" },
     jobs: [
       { jobTitle: "Registered Nurse", fteCount: 12, jobStatus: "created" },
       { jobTitle: "Medical Assistant", fteCount: 9, jobStatus: "created", accessibleToLicLip: true },
@@ -128,9 +129,15 @@ export async function seedPortfolioDemoData(prisma: PrismaClient, year = 2026) {
             noteClass: spec.qlici.noteClass,
             originalPrincipal: spec.qlici.originalPrincipal,
             currentPrincipal: spec.qlici.originalPrincipal,
+            qliciDate: new Date(spec.qlici.qliciDate),
             status: "active",
           },
           update: {},
+        });
+        // Demo notes created before the date was added get it; a date already entered is kept.
+        await prisma.qlici.updateMany({
+          where: { dealId: deal.id, cdeParticipationId: participation.id, qliciCode: spec.qlici.code, qliciDate: null },
+          data: { qliciDate: new Date(spec.qlici.qliciDate) },
         });
       }
     }
