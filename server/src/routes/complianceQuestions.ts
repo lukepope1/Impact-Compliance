@@ -13,7 +13,8 @@ import { commitmentPositionsFor } from "./allocations";
  * allocation's commitments (entered from the Allocation Agreement) and the position calculated
  * from the deals. So each commitment is one question, pre-filled with that position: the CDE
  * confirms it, and a commitment that falls short can't be confirmed without a written
- * explanation. Access follows CDE obligations.
+ * explanation. A year that has ended is measured at its fiscal year end; an open year on
+ * today's position. Access follows CDE obligations.
  */
 export const complianceQuestionsRouter = Router();
 
@@ -56,6 +57,16 @@ function summarize(allocations: Positions, answers: { commitmentId: string; expl
   };
 }
 
+/**
+ * Which position the year's questions are measured on. Once the fiscal year has ended, it's
+ * the position at its year end; while it's open, today's position (and it says so).
+ */
+function basisFor(fiscalYear: number, month: number, day: number, now = new Date()) {
+  const yearEnd = new Date(Date.UTC(fiscalYear, month - 1, day));
+  const ended = yearEnd.getTime() < now.getTime();
+  return { yearEnd, basis: ended ? ("fiscal_year_end" as const) : ("today" as const), asOf: ended ? yearEnd : undefined };
+}
+
 async function answersFor(commitmentIds: string[], fiscalYear: number) {
   return prisma.commitmentAnswer.findMany({ where: { fiscalYear, commitmentId: { in: commitmentIds } } });
 }
@@ -66,9 +77,10 @@ complianceQuestionsRouter.get("/", async (req, res) => {
   const orgs = await visibleCdes(req);
   const out = [];
   for (const o of orgs) {
-    const allocations = await commitmentPositionsFor(o.id);
+    const b = basisFor(fiscalYear, o.fiscalYearEndMonth, o.fiscalYearEndDay);
+    const allocations = await commitmentPositionsFor(o.id, b.asOf);
     const answers = await answersFor(allocations.flatMap((a) => a.commitments.map((c) => c.id)), fiscalYear);
-    out.push({ organization: { id: o.id, name: o.legalName }, canEdit: canWrite(req, o.id), ...summarize(allocations, answers) });
+    out.push({ organization: { id: o.id, name: o.legalName }, basis: b.basis, yearEnd: b.yearEnd, canEdit: canWrite(req, o.id), ...summarize(allocations, answers) });
   }
   res.json({ fiscalYear, organizations: out });
 });
@@ -79,20 +91,24 @@ async function names(ids: (string | null)[]) {
 }
 
 async function detail(req: Request, orgId: string, fiscalYear: number) {
-  const org = await prisma.organization.findFirst({ where: { id: orgId, organizationType: "cde" }, select: { id: true, legalName: true } });
+  const org = await prisma.organization.findFirst({ where: { id: orgId, organizationType: "cde" }, select: { id: true, legalName: true, fiscalYearEndMonth: true, fiscalYearEndDay: true } });
   if (!org) return null;
-  const allocations = await commitmentPositionsFor(orgId);
+  const b = basisFor(fiscalYear, org.fiscalYearEndMonth, org.fiscalYearEndDay);
+  const allocations = await commitmentPositionsFor(orgId, b.asOf);
   const answers = await answersFor(allocations.flatMap((a) => a.commitments.map((c) => c.id)), fiscalYear);
   const who = await names(answers.flatMap((a) => [a.confirmedById, a.updatedById]));
   return {
     organization: { id: org.id, name: org.legalName },
     fiscalYear,
+    basis: b.basis,
+    yearEnd: b.yearEnd,
     canEdit: canWrite(req, orgId),
     ...summarize(allocations, answers),
     allocations: allocations.map((a) => ({
       id: a.id,
       round: a.round,
       status: a.status,
+      undatedQlicis: a.undatedQlicis,
       questions: a.commitments.map((c) => {
         const ans = answers.find((x) => x.commitmentId === c.id);
         return {
@@ -140,7 +156,9 @@ complianceQuestionsRouter.put("/:orgId/:year/:commitmentId", async (req, res) =>
   const body = answerSchema.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.issues[0]?.message ?? "Invalid request" });
 
-  const allocations = await commitmentPositionsFor(orgId);
+  const org = await prisma.organization.findFirst({ where: { id: orgId, organizationType: "cde" }, select: { fiscalYearEndMonth: true, fiscalYearEndDay: true } });
+  if (!org) return res.status(404).json({ error: "Not found" });
+  const allocations = await commitmentPositionsFor(orgId, basisFor(fiscalYear, org.fiscalYearEndMonth, org.fiscalYearEndDay).asOf);
   const c = allocations.flatMap((a) => a.commitments).find((x) => x.id === commitmentId);
   if (!c) return res.status(404).json({ error: "Commitment not found" });
 

@@ -123,7 +123,7 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
                 {" · "}
                 {r.status === "no_commitments"
                   ? "no commitments entered"
-                  : `${r.confirmed} of ${r.questions} confirmed${r.unexplained ? `, ${r.unexplained} ${r.unexplained === 1 ? "shortfall needs" : "shortfalls need"} an explanation` : ""}${r.changed ? `, ${r.changed} changed since confirmed` : ""}`}
+                  : `${r.confirmed} of ${r.questions} confirmed${r.unexplained ? `, ${r.unexplained} ${r.unexplained === 1 ? "shortfall needs" : "shortfalls need"} an explanation` : ""}${r.changed ? `, ${r.changed} changed since confirmed` : ""}${r.basis === "today" ? " (year still open)" : ""}`}
               </span>
             </div>
           ))}

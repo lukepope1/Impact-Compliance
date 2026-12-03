@@ -126,8 +126,14 @@ The CDE's annual answers on its Allocation Agreement commitments, for AMIS. Code
   position calculated from the deals (the same figure the Overview shows).
 - **Confirming.** The CDE confirms each position. A commitment below its target can't be
   confirmed without a written explanation; one with no QLICI dollars yet can't be confirmed.
-- **Positions are as of today**, not as of the fiscal year end. The position at confirmation is
-  kept (`snapshot`); if it later changes, the question shows "Changed since confirmed".
+- **Measured at the fiscal year end.** Once the CDE's fiscal year has ended, positions are
+  rebuilt as they stood at its year end (`commitmentPositionsFor(orgId, asOf)`): only QLICIs
+  with a QLICI date on or before it, and only commitment answers filed for reporting periods
+  ending on or before it (the latest such filing per field). QLICIs with no QLICI date can't be
+  placed in time, so they're left out and the page says how many. While the year is still open,
+  today's position is used and the page says so.
+- **Changes after confirming.** The position at confirmation is kept (`snapshot`); if it later
+  changes, the question shows "Changed since confirmed".
   Editing a confirmed explanation reopens it.
 - **Records.** `CommitmentAnswer` per commitment and fiscal year: explanation, snapshot, who
   confirmed and when. Every change is audited.
@@ -145,4 +151,3 @@ The CDE's annual answers on its Allocation Agreement commitments, for AMIS. Code
 - Attaching files (e.g. board minutes) to an obligation completion; the note records where it
   is filed. Editing an obligation rule's timing after creation (deactivate and re-add).
 - Linking reinvestment to marketplace projects.
-- Compliance-question positions measured at a fiscal year end (they use today's position).

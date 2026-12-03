@@ -92,9 +92,14 @@ const SUB_CDE_INCLUDE = {
  * Latest saved value of each commitment flag per deal. A note-level flag counts as YES if
  * any of the deal's notes says YES.
  */
-async function commitmentFlags(dealIds: string[]) {
+async function commitmentFlags(dealIds: string[], asOf?: Date) {
   const rows = await prisma.structuredValue.findMany({
-    where: { dealId: { in: dealIds }, fieldDefinition: { fieldCode: { in: ALL_METRIC_FIELDS } } },
+    where: {
+      dealId: { in: dealIds },
+      fieldDefinition: { fieldCode: { in: ALL_METRIC_FIELDS } },
+      // As of a date: only filings for periods ending on or before it.
+      ...(asOf ? { reportingPeriodEnd: { lte: asOf } } : {}),
+    },
     select: { dealId: true, valueBoolean: true, reportingPeriodEnd: true, fieldDefinition: { select: { fieldCode: true } } },
     orderBy: { reportingPeriodEnd: "desc" },
   });
@@ -700,16 +705,58 @@ allocationsRouter.post("/qeis/:qeiId/close", async (req, res) => {
   res.json(updated);
 });
 
-/** Every allocation of one CDE with its commitment positions, for the compliance questions. */
-export async function commitmentPositionsFor(orgId: string) {
+/**
+ * Every allocation of one CDE with its commitment positions, for the compliance questions.
+ *
+ * With `asOf` (a fiscal year end that has passed) the position is rebuilt as it stood then:
+ * only QLICIs with a QLICI date on or before it count, and only commitment answers filed for
+ * periods ending on or before it. QLICIs with no QLICI date can't be placed in time, so they
+ * are left out and counted in `undatedQlicis`. Without `asOf`, it's today's position.
+ */
+export async function commitmentPositionsFor(orgId: string, asOf?: Date) {
   const ids = await prisma.allocation.findMany({ where: { allocateeOrganizationId: orgId }, select: { id: true }, orderBy: { round: "asc" } });
   const now = new Date();
   const out = [];
   for (const { id } of ids) {
     const a = await loadAllocation(id);
     if (!a) continue;
-    const d = await describeAllocation(a, now);
-    out.push({ id: d.id, round: d.round, status: d.status, commitments: d.commitments });
+    if (!asOf) {
+      const d = await describeAllocation(a, now);
+      out.push({ id: d.id, round: d.round, status: d.status, undatedQlicis: 0, commitments: d.commitments });
+      continue;
+    }
+    let undated = 0;
+    const withDeal = a.subCdes.filter((s) => s.cdeParticipation?.deal);
+    const base: DealForCommitments[] = [];
+    const flags = await commitmentFlags(withDeal.map((s) => s.cdeParticipation!.deal.id), asOf);
+    for (const s of withDeal) {
+      let dollars = 0;
+      for (const q of s.cdeParticipation!.qlicis) {
+        if (!q.qliciDate) { if (num(q.originalPrincipal) > 0) undated++; continue; }
+        if (q.qliciDate <= asOf) dollars += num(q.originalPrincipal);
+      }
+      if (dollars > 0) base.push({ dealId: s.cdeParticipation!.deal.id, qliciDollars: dollars, flags: flags.get(s.cdeParticipation!.deal.id) ?? new Map() });
+    }
+    out.push({
+      id: a.id,
+      round: a.round,
+      status: a.status,
+      undatedQlicis: undated,
+      commitments: a.commitments.map((c) => {
+        const target = num(c.targetPercent);
+        const pos = commitmentPosition(c.metric, base);
+        return {
+          id: c.id,
+          metric: c.metric,
+          label: COMMITMENT_DEFINITION[c.metric].label,
+          targetPercent: target,
+          sourceNote: c.sourceNote,
+          ...pos,
+          met: pos.percent !== null && pos.percent >= target,
+          shortfall: shortfall(target, pos.qualifyingDollars, pos.totalDollars),
+        };
+      }),
+    });
   }
   return out;
 }

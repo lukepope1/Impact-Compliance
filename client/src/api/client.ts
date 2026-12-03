@@ -692,6 +692,8 @@ export interface ComplianceQuestionsSummary {
 }
 export interface ComplianceQuestionsRow extends ComplianceQuestionsSummary {
   organization: { id: string; name: string };
+  basis: "fiscal_year_end" | "today";
+  yearEnd: string;
   canEdit: boolean;
 }
 export interface ComplianceQuestion {
@@ -719,8 +721,10 @@ export interface ComplianceQuestion {
 export interface ComplianceQuestionsDetail extends ComplianceQuestionsSummary {
   organization: { id: string; name: string };
   fiscalYear: number;
+  basis: "fiscal_year_end" | "today";
+  yearEnd: string;
   canEdit: boolean;
-  allocations: { id: string; round: string; status: string; questions: ComplianceQuestion[] }[];
+  allocations: { id: string; round: string; status: string; undatedQlicis: number; questions: ComplianceQuestion[] }[];
 }
 
 export interface IlrStatusRow {

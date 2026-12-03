@@ -104,9 +104,15 @@ export default function ComplianceQuestions({ portal }: { portal: CompliancePort
 
       <div className="card">
         <p className="text-sm muted m-0">
-          One question per commitment in the Allocation Agreement, pre-filled with the position the platform calculates from the deals (the same figure as the Overview). Confirm each one. A commitment below its target needs a written explanation before it can be confirmed. Positions are as of today; if one changes after you confirm, it's flagged for another look.
+          One question per commitment in the Allocation Agreement, pre-filled with the position the platform calculates from the deals (the same figure as the Overview). Confirm each one. A commitment below its target needs a written explanation before it can be confirmed. If a position changes after you confirm, it's flagged for another look.
         </p>
       </div>
+
+      {detail.basis === "fiscal_year_end" ? (
+        <div className="alert alert-info">Positions are as of the fiscal year end, {fmtDate(detail.yearEnd)}: QLICIs dated on or before it, and commitment answers filed for periods ending by then.</div>
+      ) : (
+        <div className="alert alert-warning">FY{year} ends {fmtDate(detail.yearEnd)} and hasn't ended yet, so these are today's positions. They'll be measured at the year end once it passes, and anything confirmed now will show as changed if the figures move.</div>
+      )}
 
       {error && <div className="alert alert-error">{error}{blockers.length > 0 && <ul className="mb-0">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>}</div>}
 
@@ -115,6 +121,9 @@ export default function ComplianceQuestions({ portal }: { portal: CompliancePort
       {detail.allocations.map((a) => (
         <div className="card" key={a.id}>
           <h3 className="m-0">{a.round}</h3>
+          {a.undatedQlicis > 0 && detail.basis === "fiscal_year_end" && (
+            <p className="text-sm c-danger">{a.undatedQlicis} {a.undatedQlicis === 1 ? "QLICI has" : "QLICIs have"} no QLICI date, so {a.undatedQlicis === 1 ? "it can't" : "they can't"} be placed before or after the year end and {a.undatedQlicis === 1 ? "isn't" : "aren't"} counted. Add the date on the deal.</p>
+          )}
           {a.questions.length === 0 && <p className="text-sm muted">No commitments entered for this allocation. Add them on the allocation from the Allocation Agreement.</p>}
           {a.questions.map((q) => {
             const draft = drafts[q.commitmentId] ?? "";
@@ -131,7 +140,7 @@ export default function ComplianceQuestions({ portal }: { portal: CompliancePort
                   ) : (
                     <>
                       Calculated: <strong className={q.met ? "c-success" : "c-danger"}>{q.percent}%</strong> ({usd(q.qualifyingDollars)} of {usd(q.totalDollars)})
-                      {q.met ? " — meets the commitment." : ` — ${usd(q.shortfall)} short of the target on today's QLICI base.`}
+                      {q.met ? " — meets the commitment." : ` — ${usd(q.shortfall)} short of the target.`}
                     </>
                   )}
                   {q.unknownDeals > 0 && <span className="muted"> {q.unknownDeals} {q.unknownDeals === 1 ? "deal has" : "deals have"} no answer for this yet, so {q.unknownDeals === 1 ? "it isn't" : "they aren't"} counted as qualifying.</span>}
