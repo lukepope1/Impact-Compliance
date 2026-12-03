@@ -1746,6 +1746,9 @@ model IlrReport {
   // Recorded once the ILR has been certified and submitted in AMIS.
   certifiedOn     DateTime?    @map("certified_on") @db.Date
   certifiedById   String?      @map("certified_by")
+  // Answers filled from the prior year's ILR that nobody has confirmed or changed yet.
+  carriedFromYear Int?         @map("carried_from_year")
+  carriedKeys     String[]     @default([]) @map("carried_keys")
   createdAt       DateTime     @default(now()) @map("created_at")
   updatedAt       DateTime     @updatedAt @map("updated_at")
 

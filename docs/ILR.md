@@ -74,6 +74,40 @@ These are shown beside questions and never written into the answers:
 - **IRS 2.** Cumulative QEIs issued against each allocation, up to fiscal year end.
 - **IRS 10.** Sub-CDEs with closed QEIs by year end, with a button that adds a row for each.
 
+## Carry-forward from last year's ILR
+
+"Carry forward from FY…" appears when the CDE has an ILR for the previous fiscal year that
+could fill something this year's report hasn't answered yet.
+
+- **What carries.** Only answers about the organization, marked `carry: true` in the
+  catalog:
+  - the responsible person;
+  - faith-based status;
+  - other tax credit programs;
+  - comparables and their comments;
+  - creditor compliance;
+  - software (Q.34–36);
+  - credit scores and agencies;
+  - the two release permissions.
+- **Tables carry their structure, not their figures** (`carryColumns`):
+  - Q.14 brings over each capital row's source and type, leaving amount, rate and term blank;
+  - IRS 10 brings over each CDE and its methodology.
+- **What never carries.** Anything about the year itself: FTEs at period end, geographies,
+  balances, commitments, contributions, loan purchases, FCOS, every IRS 1–9 answer, the
+  narratives, the success story and hours.
+- **Never overwrites.** Only questions still empty this year are filled. A follow-up whose
+  condition the carried answers don't meet is dropped (for example a Q.36 "Other" name when
+  Q.36 isn't "Other").
+- **Flagged until confirmed.** The keys that were carried are kept in
+  `IlrReport.carriedKeys`, and the year they came from in `carriedFromYear`. Editing an
+  answer, or confirming it (individually or with "Confirm all"), removes its flag on the next
+  save. A save can only shrink that list; the client can't add keys to it.
+- **Endpoint.** `POST /api/ilr/:orgId/:year/carry-forward` returns `{carried: [keys]}`.
+  Running it again carries nothing new.
+
+To make another question carry, add `carry: true` to it, or `carryColumns` to a table. Only
+do that for answers that describe the organization rather than the reporting period.
+
 ## API (`/api/ilr`, access as for CDE obligations)
 
 | Method | Path | |
@@ -92,4 +126,3 @@ These are shown beside questions and never written into the answers:
   must confirm.
 - **Financial statement audit upload.** This lives in AMIS (guidance pp.29–33) and is tracked
   here only as the `financial_audit` obligation.
-- **Carrying answers forward from the prior year's ILR.**

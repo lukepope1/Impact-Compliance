@@ -40,6 +40,8 @@ export default function IlrEditor({ portal }: { portal: CompliancePortal }) {
   const [blockers, setBlockers] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [certDate, setCertDate] = useState("");
+  // Carried answers still awaiting confirmation; editing or confirming one removes it.
+  const [carried, setCarried] = useState<string[]>([]);
 
   const orgId = params.get("org") ?? statuses?.[0]?.organization.id ?? null;
 
@@ -58,6 +60,7 @@ export default function IlrEditor({ portal }: { portal: CompliancePortal }) {
       .then((d) => {
         setDetail(d);
         setAnswers(d.answers);
+        setCarried(d.carriedKeys);
         setDirty(false);
       })
       .catch((e) => setError(String(e.message ?? e)));
@@ -76,8 +79,37 @@ export default function IlrEditor({ portal }: { portal: CompliancePortal }) {
 
   const set = (key: string, value: unknown) => {
     setAnswers((a) => ({ ...a, [key]: value }));
+    setCarried((c) => c.filter((k) => k !== key));
     setDirty(true);
   };
+  const confirm = (keys: string[]) => {
+    setCarried((c) => c.filter((k) => !keys.includes(k)));
+    setDirty(true);
+  };
+
+  async function carryForward() {
+    if (!detail) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await api.carryIlrForward(detail.organization.id, year);
+      const d = await api.getIlr(detail.organization.id, year);
+      setDetail(d);
+      setAnswers(d.answers);
+      setCarried(d.carriedKeys);
+      setDirty(false);
+      setNotice(
+        r.carried.length
+          ? `Carried ${r.carried.length} ${r.carried.length === 1 ? "answer" : "answers"} from FY${year - 1}. Each is marked until you confirm or change it.`
+          : "Nothing to carry: those questions already have answers this year."
+      );
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save(): Promise<boolean> {
     if (!detail) return false;
@@ -85,8 +117,9 @@ export default function IlrEditor({ portal }: { portal: CompliancePortal }) {
     setError(null);
     setNotice(null);
     try {
-      const r = await api.saveIlr(detail.organization.id, year, answers);
-      setDetail({ ...detail, issues: r.issues, progress: r.progress, totalFtes: r.totalFtes, updatedAt: r.updatedAt });
+      const r = await api.saveIlr(detail.organization.id, year, answers, carried);
+      setDetail({ ...detail, issues: r.issues, progress: r.progress, totalFtes: r.totalFtes, updatedAt: r.updatedAt, carriedKeys: r.carriedKeys });
+      setCarried(r.carriedKeys);
       setDirty(false);
       setNotice("Saved.");
       return true;
@@ -217,6 +250,20 @@ export default function IlrEditor({ portal }: { portal: CompliancePortal }) {
           Questions from the {catalog.source}. AMIS has no ILR upload: key the answers in AMIS, certify there, then record the date below.
           {!detail.canEdit && " You can view this ILR but not change it."}
         </p>
+        {!locked && detail.priorYear && detail.priorYear.carryable > 0 && (
+          <div className="ilr-hint mt-8 d-flex justify-between items-center flex-wrap gap-8">
+            <span className="text-sm">
+              FY{detail.priorYear.fiscalYear} has {detail.priorYear.carryable} {detail.priorYear.carryable === 1 ? "answer" : "answers"} about the organization (contact, software, comparables, standing yes/no answers, capital sources, methodology) that this year's ILR hasn't answered yet. Year-specific figures are never carried.
+            </span>
+            <button disabled={busy || dirty} title={dirty ? "Save first" : ""} onClick={carryForward}>Carry forward from FY{detail.priorYear.fiscalYear}</button>
+          </div>
+        )}
+        {carried.length > 0 && (
+          <div className="alert alert-warning mt-8 d-flex justify-between items-center flex-wrap gap-8">
+            <span>{carried.length} {carried.length === 1 ? "answer" : "answers"} carried from FY{detail.carriedFromYear ?? year - 1} still to confirm. They're marked below.</span>
+            {!locked && <button className="btn-secondary" onClick={() => confirm(carried)}>Confirm all</button>}
+          </div>
+        )}
         {error && <div className="alert alert-error mt-8">{error}{blockers.length > 0 && <ul className="mb-0">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>}</div>}
         {notice && !error && <div className="alert alert-info mt-8">{notice}</div>}
         <nav className="btn-row mt-8 text-sm">
@@ -237,6 +284,12 @@ export default function IlrEditor({ portal }: { portal: CompliancePortal }) {
                 <FieldInput field={item} value={answers[item.key]} locked={locked} onChange={(v) => set(item.key, v)} />
               )}
               {item.key === "q12_fte_contractors" && <div className="text-sm muted">Total FTEs (Q.11, AMIS calculates): {detail.totalFtes ?? "—"}</div>}
+              {carried.includes(item.key) && (
+                <div className="ilr-carried text-sm">
+                  Carried from FY{detail.carriedFromYear ?? year - 1}{isTable(item) ? " (amounts and terms left blank)" : ""} — check it still holds.
+                  {!locked && <button className="btn-link" onClick={() => confirm([item.key])}>Confirm</button>}
+                </div>
+              )}
               {hints[item.key] && <div className="ilr-hint text-sm">{hints[item.key]}</div>}
               {(issuesByKey.get(item.key) ?? []).map((m) => <div key={m} className="text-sm c-danger">{m}</div>)}
             </div>

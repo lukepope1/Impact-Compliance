@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { recordAuditEvent } from "../lib/audit";
 import { buildXlsx } from "../lib/xlsx";
-import { ILR_SECTIONS, SOURCE_DOCUMENT, cleanAnswers, progress, totalFtes, validateIlr, worksheetRows, type IlrAnswers } from "../lib/ilrCatalog";
+import { ILR_SECTIONS, SOURCE_DOCUMENT, carryForward, cleanAnswers, progress, totalFtes, validateIlr, worksheetRows, type IlrAnswers } from "../lib/ilrCatalog";
 import { canRead, canWrite, visibleCdes } from "./cdeObligations";
 
 /**
@@ -101,8 +101,14 @@ ilrRouter.get("/:orgId/:year", async (req, res) => {
   const found = await loadFor(req, req.params.orgId, fiscalYear);
   if (!found) return res.status(404).json({ error: "ILR not found" });
   const answers = (found.report?.answers ?? {}) as IlrAnswers;
+  const prior = await prisma.ilrReport.findUnique({ where: { organizationId_fiscalYear: { organizationId: found.org.id, fiscalYear: fiscalYear - 1 } } });
   res.json({
     organization: { id: found.org.id, name: found.org.legalName },
+    priorYear: prior
+      ? { fiscalYear: fiscalYear - 1, certifiedOn: prior.certifiedOn, carryable: carryForward(prior.answers as IlrAnswers, answers).keys.length }
+      : null,
+    carriedFromYear: found.report?.carriedFromYear ?? null,
+    carriedKeys: found.report?.carriedKeys ?? [],
     fiscalYear,
     periodStart: found.period.start,
     periodEnd: found.period.end,
@@ -117,7 +123,7 @@ ilrRouter.get("/:orgId/:year", async (req, res) => {
   });
 });
 
-const answersSchema = z.object({ answers: z.record(z.unknown()) });
+const answersSchema = z.object({ answers: z.record(z.unknown()), carriedKeys: z.array(z.string()).optional() });
 
 ilrRouter.put("/:orgId/:year", async (req, res) => {
   const fiscalYear = Number(req.params.year);
@@ -130,14 +136,42 @@ ilrRouter.put("/:orgId/:year", async (req, res) => {
   if (found.report?.certifiedOn) return res.status(409).json({ error: "This ILR is recorded as certified in AMIS. Clear the certified date before changing answers." });
 
   const answers = cleanAnswers(parsed.data.answers) as Prisma.InputJsonValue;
+  // The client sends which carried answers are still unconfirmed; it can only shrink the list.
+  const carriedKeys = (found.report?.carriedKeys ?? []).filter((k) => !parsed.data.carriedKeys || parsed.data.carriedKeys.includes(k));
   const saved = await prisma.ilrReport.upsert({
     where: { organizationId_fiscalYear: { organizationId: found.org.id, fiscalYear } },
     create: { organizationId: found.org.id, fiscalYear, answers, updatedById: req.user!.id },
-    update: { answers, updatedById: req.user!.id },
+    update: { answers, carriedKeys, updatedById: req.user!.id },
   });
   await recordAuditEvent(req, { objectType: "ilr_report", objectId: saved.id, action: "ilr.saved", afterData: { fiscalYear } });
   const a = saved.answers as IlrAnswers;
-  res.json({ ok: true, issues: validateIlr(a), progress: progress(a), totalFtes: totalFtes(a), updatedAt: saved.updatedAt });
+  res.json({ ok: true, issues: validateIlr(a), progress: progress(a), totalFtes: totalFtes(a), updatedAt: saved.updatedAt, carriedKeys: saved.carriedKeys });
+});
+
+/**
+ * Fill this year's empty answers from last year's ILR, for questions about the organization
+ * rather than the year (see `carry` in the catalog). Never overwrites an answer; each carried
+ * answer stays flagged until someone confirms or changes it.
+ */
+ilrRouter.post("/:orgId/:year/carry-forward", async (req, res) => {
+  const fiscalYear = Number(req.params.year);
+  const found = await loadFor(req, req.params.orgId, fiscalYear);
+  if (!found) return res.status(404).json({ error: "ILR not found" });
+  if (!canWrite(req, found.org.id)) return res.status(403).json({ error: "You can't edit this CDE's ILR." });
+  if (found.report?.certifiedOn) return res.status(409).json({ error: "This ILR is recorded as certified in AMIS." });
+  const prior = await prisma.ilrReport.findUnique({ where: { organizationId_fiscalYear: { organizationId: found.org.id, fiscalYear: fiscalYear - 1 } } });
+  if (!prior) return res.status(404).json({ error: `There's no FY${fiscalYear - 1} ILR for this CDE to carry from.` });
+
+  const { answers, keys } = carryForward(prior.answers as IlrAnswers, (found.report?.answers ?? {}) as IlrAnswers);
+  if (keys.length === 0) return res.json({ carried: [] });
+  const carriedKeys = [...new Set([...(found.report?.carriedKeys ?? []), ...keys])];
+  const saved = await prisma.ilrReport.upsert({
+    where: { organizationId_fiscalYear: { organizationId: found.org.id, fiscalYear } },
+    create: { organizationId: found.org.id, fiscalYear, answers: answers as Prisma.InputJsonValue, carriedFromYear: fiscalYear - 1, carriedKeys, updatedById: req.user!.id },
+    update: { answers: answers as Prisma.InputJsonValue, carriedFromYear: fiscalYear - 1, carriedKeys, updatedById: req.user!.id },
+  });
+  await recordAuditEvent(req, { objectType: "ilr_report", objectId: saved.id, action: "ilr.carried_forward", afterData: { fiscalYear, fromYear: fiscalYear - 1, keys } });
+  res.json({ carried: keys });
 });
 
 /** Record (or clear) that the ILR was certified and submitted in AMIS. Refused while errors remain. */

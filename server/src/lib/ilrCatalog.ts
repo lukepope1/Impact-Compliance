@@ -35,6 +35,8 @@ export interface IlrField {
   maxLength?: number;
   help?: string;
   note?: string;
+  /** Describes the organization rather than the year, so it may be carried from last year's ILR. */
+  carry?: boolean;
 }
 
 export interface IlrTable {
@@ -45,6 +47,8 @@ export interface IlrTable {
   columns: IlrField[];
   when?: { key: string; equals: string };
   help?: string;
+  /** Columns carried from last year's rows; the rest (amounts, terms) are left blank. */
+  carryColumns?: string[];
 }
 
 export type IlrItem = (IlrField & { kind?: "field" }) | IlrTable;
@@ -122,11 +126,12 @@ export const ILR_SECTIONS: IlrSection[] = [
     title: "Section I. Organization Information",
     page: 9,
     items: [
-      { key: "q1_responsible", ref: "Q.1", label: "Name of person responsible for completing the ILR", type: "text", help: "Picked from the organization's AMIS contacts; AMIS fills in their phone and email (Q.2–Q.3)." },
-      { key: "q4_faith_based", ref: "Q.4", label: "Is the Organization (or any Sub-Allocatee) a faith-based organization?", type: "yesno", options: YES_NO, note: ASSUMED_YES_NO },
+      { key: "q1_responsible", carry: true, ref: "Q.1", label: "Name of person responsible for completing the ILR", type: "text", help: "Picked from the organization's AMIS contacts; AMIS fills in their phone and email (Q.2–Q.3)." },
+      { key: "q4_faith_based", carry: true, ref: "Q.4", label: "Is the Organization (or any Sub-Allocatee) a faith-based organization?", type: "yesno", options: YES_NO, note: ASSUMED_YES_NO },
       { key: "q5_religious_qlici", ref: "Q.5", label: "Did any QLICIs made during the reporting period finance or provide services to religious institutions or faith-based organizations?", type: "yesno", options: YES_NO, help: "Covers the Allocatee, Sub-Allocatees and CDE investees.", note: ASSUMED_YES_NO },
       {
         key: "q6_other_credits",
+        carry: true,
         ref: "Q.6",
         label: "Other tax credit programs used, or intended, with the NMTC strategy",
         type: "multi",
@@ -134,8 +139,8 @@ export const ILR_SECTIONS: IlrSection[] = [
         options: ["Historic Tax Credit", "Empowerment Zone, Enterprise Community, or Renewal Community Tax Credits", "Other Federal Tax Credit Program", "State Tax Credit Program", "Local Tax Credit Program"],
         help: "Tick all that apply; leave empty if none.",
       },
-      { key: "q6_federal_name", ref: "Q.6", label: "Name of the other federal tax credit program", type: "text", when: { key: "q6_other_credits", includes: "Other Federal Tax Credit Program" } },
-      { key: "q6_state_name", ref: "Q.6", label: "Name of the state tax credit program", type: "text", when: { key: "q6_other_credits", includes: "State Tax Credit Program" } },
+      { key: "q6_federal_name", carry: true, ref: "Q.6", label: "Name of the other federal tax credit program", type: "text", when: { key: "q6_other_credits", includes: "Other Federal Tax Credit Program" } },
+      { key: "q6_state_name", carry: true, ref: "Q.6", label: "Name of the state tax credit program", type: "text", when: { key: "q6_other_credits", includes: "State Tax Credit Program" } },
       {
         key: "q7_geographies",
         ref: "Q.7",
@@ -157,6 +162,7 @@ export const ILR_SECTIONS: IlrSection[] = [
     items: [
       {
         key: "q14_non_qei_capital",
+        carryColumns: ["source", "type"],
         ref: "Q.14",
         label: "Non-QEI Investment Capital",
         kind: "table",
@@ -255,17 +261,17 @@ export const ILR_SECTIONS: IlrSection[] = [
     title: "Sections V–IX. Rates, impacts, compliance, systems, credit reporting",
     page: 20,
     items: [
-      { key: "q29_comparables", ref: "Q.29", label: "Comparables used to determine better rates & terms", type: "multi", options: ["CDE's Non-NMTC transaction", "CDE's Parent/Affiliate", "Banks", "Other"] },
-      { key: "q30_comparables_comments", ref: "Q.30", label: "Comments on comparables", type: "longtext", optional: true },
+      { key: "q29_comparables", carry: true, ref: "Q.29", label: "Comparables used to determine better rates & terms", type: "multi", options: ["CDE's Non-NMTC transaction", "CDE's Parent/Affiliate", "Banks", "Other"] },
+      { key: "q30_comparables_comments", carry: true, ref: "Q.30", label: "Comments on comparables", type: "longtext", optional: true },
       { key: "q31_other_cdes", ref: "Q.31", label: "Lending/investing with other CDEs", type: "longtext", optional: true },
       { key: "q32_cdfis", ref: "Q.32", label: "Lending/investing with certified CDFIs", type: "longtext", optional: true },
-      { key: "q33_creditor_compliance", ref: "Q.33", label: "At fiscal year end, were the CDE and its subsidiaries in full compliance with all creditor loan and investment agreements?", type: "yesno", options: YES_NO, note: ASSUMED_YES_NO },
-      { key: "q34_portfolio_software", ref: "Q.34", label: "Loan portfolio software", type: "pick", options: SOFTWARE },
-      { key: "q35_borrower_software", ref: "Q.35", label: "Borrower characteristics software", type: "pick", options: SOFTWARE },
-      { key: "q36_impact_software", ref: "Q.36", label: "Community development impact software", type: "pick", options: SOFTWARE },
-      { key: "q36_other", ref: "Q.36", label: "Name of other impact software", type: "text", when: { key: "q36_impact_software", equals: "Other" } },
-      { key: "q37_credit_scores", ref: "Q.37", label: "Does the organization collect credit scores?", type: "yesno", options: YES_NO, note: ASSUMED_YES_NO },
-      { key: "q38_agencies", ref: "Q.38", label: "Credit reporting agencies used", type: "multi", options: ["Equifax", "Experian", "TransUnion"], when: { key: "q37_credit_scores", equals: "Yes" } },
+      { key: "q33_creditor_compliance", carry: true, ref: "Q.33", label: "At fiscal year end, were the CDE and its subsidiaries in full compliance with all creditor loan and investment agreements?", type: "yesno", options: YES_NO, note: ASSUMED_YES_NO },
+      { key: "q34_portfolio_software", carry: true, ref: "Q.34", label: "Loan portfolio software", type: "pick", options: SOFTWARE },
+      { key: "q35_borrower_software", carry: true, ref: "Q.35", label: "Borrower characteristics software", type: "pick", options: SOFTWARE },
+      { key: "q36_impact_software", carry: true, ref: "Q.36", label: "Community development impact software", type: "pick", options: SOFTWARE },
+      { key: "q36_other", carry: true, ref: "Q.36", label: "Name of other impact software", type: "text", when: { key: "q36_impact_software", equals: "Other" } },
+      { key: "q37_credit_scores", carry: true, ref: "Q.37", label: "Does the organization collect credit scores?", type: "yesno", options: YES_NO, note: ASSUMED_YES_NO },
+      { key: "q38_agencies", carry: true, ref: "Q.38", label: "Credit reporting agencies used", type: "multi", options: ["Equifax", "Experian", "TransUnion"], when: { key: "q37_credit_scores", equals: "Yes" } },
       { key: "success_story", ref: "Section X", label: "Your organization's success story", type: "longtext", optional: true, maxLength: 2000 },
     ],
   },
@@ -305,6 +311,7 @@ export const ILR_SECTIONS: IlrSection[] = [
       { key: "irs9a_amount", ref: "IRS 9a", label: "Aggregate reserves established", type: "currency", when: { key: "irs9_reserves", equals: "Yes" } },
       {
         key: "irs10_methodology",
+        carryColumns: ["cde", "method"],
         ref: "IRS 10",
         label: "Substantially-all methodology, per active CDE",
         kind: "table",
@@ -322,8 +329,8 @@ export const ILR_SECTIONS: IlrSection[] = [
     title: "Section XII. Survey Administration",
     page: 26,
     items: [
-      { key: "release_ilr", ref: "XII a", label: "May the CDFI Fund release your identity with ILR data?", type: "yesno", options: YES_NO_NA },
-      { key: "release_tlr", ref: "XII b", label: "May the CDFI Fund release your identity with TLR data?", type: "pick", options: ["Yes", "No", "TLR Incomplete", "Not Applicable"] },
+      { key: "release_ilr", carry: true, ref: "XII a", label: "May the CDFI Fund release your identity with ILR data?", type: "yesno", options: YES_NO_NA },
+      { key: "release_tlr", carry: true, ref: "XII b", label: "May the CDFI Fund release your identity with TLR data?", type: "pick", options: ["Yes", "No", "TLR Incomplete", "Not Applicable"] },
       { key: "hours_ilr", ref: "XII", label: "Hours to complete the ILR", type: "number", allowDontKnow: true },
       { key: "hours_tlr", ref: "XII", label: "Hours to complete the TLR", type: "number", allowDontKnow: true },
     ],
@@ -490,4 +497,34 @@ export function worksheetRows(a: IlrAnswers) {
     }
   }
   return { answers, tables };
+}
+
+/**
+ * What last year's answers would add to this year's: only items marked `carry` (or a table's
+ * `carryColumns`), and only where this year's answer is still empty — nothing typed this year
+ * is ever overwritten. Conditional items carry only if they'd be asked once the rest is applied.
+ */
+export function carryForward(prior: IlrAnswers, current: IlrAnswers): { answers: IlrAnswers; keys: string[] } {
+  const next: IlrAnswers = { ...current };
+  const keys: string[] = [];
+  for (const item of ALL_ITEMS) {
+    if (!empty(current[item.key])) continue;
+    if (isTable(item)) {
+      if (!item.carryColumns) continue;
+      const priorRows = rows(prior, item.key)
+        .map((r) => Object.fromEntries(item.carryColumns!.filter((c) => !empty(r[c])).map((c) => [c, r[c]])))
+        .filter((r) => Object.keys(r).length > 0);
+      if (priorRows.length) {
+        next[item.key] = priorRows;
+        keys.push(item.key);
+      }
+    } else if (item.carry && !empty(prior[item.key])) {
+      next[item.key] = prior[item.key];
+      keys.push(item.key);
+    }
+  }
+  // Drop follow-ups whose condition the carried answers don't meet (e.g. Q.36 "Other" name).
+  const asked = keys.filter((k) => isAsked(ALL_ITEMS.find((i) => i.key === k)!, next));
+  for (const k of keys) if (!asked.includes(k)) delete next[k];
+  return { answers: next, keys: asked };
 }

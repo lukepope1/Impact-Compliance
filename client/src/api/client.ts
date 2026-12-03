@@ -702,6 +702,9 @@ export interface IlrDetail {
   certifiedOn: string | null;
   updatedAt: string | null;
   canEdit: boolean;
+  priorYear: { fiscalYear: number; certifiedOn: string | null; carryable: number } | null;
+  carriedFromYear: number | null;
+  carriedKeys: string[];
   suggestions: {
     qeisInYear: { round: string; subCde: string; date: string; amount: number; investor: string | null; form8874aSentAt: string | null }[];
     overAllocation: { round: string; allocation: number; issued: number; excess: number }[];
@@ -1007,11 +1010,13 @@ export const api = {
   getIlrCatalog: () => request<IlrCatalog>("/ilr/catalog"),
   listIlrs: (year: number) => request<{ fiscalYear: number; reports: IlrStatusRow[] }>(`/ilr?year=${year}`),
   getIlr: (orgId: string, year: number) => request<IlrDetail>(`/ilr/${orgId}/${year}`),
-  saveIlr: (orgId: string, year: number, answers: Record<string, unknown>) =>
-    request<{ ok: true; issues: IlrIssue[]; progress: IlrProgress; totalFtes: number | null; updatedAt: string }>(`/ilr/${orgId}/${year}`, {
+  saveIlr: (orgId: string, year: number, answers: Record<string, unknown>, carriedKeys?: string[]) =>
+    request<{ ok: true; issues: IlrIssue[]; progress: IlrProgress; totalFtes: number | null; updatedAt: string; carriedKeys: string[] }>(`/ilr/${orgId}/${year}`, {
       method: "PUT",
-      body: JSON.stringify({ answers }),
+      body: JSON.stringify({ answers, carriedKeys }),
     }),
+  carryIlrForward: (orgId: string, year: number) =>
+    request<{ carried: string[] }>(`/ilr/${orgId}/${year}/carry-forward`, { method: "POST" }),
   setIlrCertified: (orgId: string, year: number, certifiedOn: string | null) =>
     request<{ ok: true }>(`/ilr/${orgId}/${year}/certified`, { method: "PUT", body: JSON.stringify({ certifiedOn }) }),
   downloadIlrWorksheet: (orgId: string, year: number, fileName: string) => downloadFile(`/ilr/${orgId}/${year}/worksheet.xlsx`, fileName),

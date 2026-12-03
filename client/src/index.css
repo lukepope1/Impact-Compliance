@@ -1187,3 +1187,5 @@ tr.row-planned td { background: var(--bg); }
 .ilr-multi { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .ilr-hint { background: var(--surface-alt, #f3f6fb); border-left: 3px solid var(--primary, #2563eb); padding: 6px 10px; margin-top: 6px; }
 .ilr-field textarea { width: 100%; }
+
+.ilr-carried { background: #fff7e6; border-left: 3px solid #d97706; padding: 6px 10px; margin-top: 6px; }
