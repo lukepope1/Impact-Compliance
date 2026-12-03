@@ -509,7 +509,9 @@ export interface ComplianceAmis {
     latestExport: { id: string; fileName: string | null; generatedAt: string; status: string } | null;
     signOff: { state: "none" | "current" | "stale"; signedAt: string | null };
     amisRecorded: { recordedAt: string; errorCount: number; source: string } | null;
+    readiness: "exported" | "approved" | "in_review" | "submitted" | "drafting" | "overdue" | "none";
   }[];
+  due: { organization: { id: string; name: string }; title: string; basis: string | null; periodEnd: string; dueDate: string; status: "complete" | "overdue" | "due"; completedOn: string | null }[];
   issues: TlrValidationIssue[];
   history: { year: number | null; workbooks: number }[];
   carried: {

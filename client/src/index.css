@@ -1194,3 +1194,5 @@ tr.row-planned td { background: var(--bg); }
 .cq-question { border-top: 1px solid var(--border, #e5e7eb); padding: 12px 0; }
 .cq-question:first-of-type { border-top: 0; }
 .cq-question textarea { width: 100%; }
+
+.legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }

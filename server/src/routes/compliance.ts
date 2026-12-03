@@ -436,7 +436,7 @@ complianceRouter.get("/amis", async (req, res) => {
   const dealIds = deals.map((d) => d.id);
   const yearEnd = new Date(Date.UTC(year, 11, 31));
 
-  const [issues, valueCounts, exports, priorExports, carried] = await Promise.all([
+  const [issues, valueCounts, exports, priorExports, carried, yearInstances, obligations] = await Promise.all([
     validateTlr(dealIds, year),
     prisma.structuredValue.groupBy({ by: ["dealId"], where: { dealId: { in: dealIds }, reportingPeriodEnd: yearEnd }, _count: true }),
     prisma.exportBatch.findMany({
@@ -450,6 +450,13 @@ complianceRouter.get("/amis", async (req, res) => {
       _count: true,
     }),
     carriedFromPrior(dealIds, year),
+    // Project readiness: that year's requirement instances, as on the Projects tab.
+    prisma.requirementInstance.findMany({
+      where: { dealId: { in: dealIds }, reportingPeriodEnd: { gte: new Date(Date.UTC(year, 0, 1)), lte: yearEnd } },
+      select: { dealId: true, status: true, isOverdue: true },
+    }),
+    // The AMIS deadline: each CDE's annual AMIS report obligation for the fiscal year ending in `year`.
+    obligationOccurrences(req, new Date(Date.UTC(year, 0, 1)), new Date(Date.UTC(year + 2, 0, 1))),
   ]);
 
   const countOf = new Map(valueCounts.map((c) => [c.dealId, c._count]));
@@ -487,7 +494,19 @@ complianceRouter.get("/amis", async (req, res) => {
       latestExport: latestExport.get(d.id) ?? null,
       signOff: signOffs.get(d.id) ?? { state: "none", signedAt: null },
       amisRecorded: latestFiling.get(d.id) ?? null,
+      readiness: reportStatus(
+        yearInstances.filter((i) => i.dealId === d.id),
+        latestExport.has(d.id)
+      ),
     })),
+    due: obligations
+      .filter((o) => o.kind === "annual_amis_report")
+      .flatMap((o) =>
+        o.occurrences
+          .filter((x) => new Date(x.periodEnd).getUTCFullYear() === year)
+          .map((x) => ({ organization: o.organization, title: o.title, basis: o.basis, periodEnd: x.periodEnd, dueDate: x.dueDate, status: x.status, completedOn: x.completedOn }))
+      )
+      .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()),
     issues: issues.map((i) => ({ ...i, dealName: nameOf.get(i.dealId) })),
     carried: {
       ...carried,

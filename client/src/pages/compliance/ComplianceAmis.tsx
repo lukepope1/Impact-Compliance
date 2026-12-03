@@ -85,8 +85,38 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
     },
   ];
 
+  const readinessRows: { key: AmisData["deals"][number]["readiness"]; label: string; color: string }[] = [
+    { key: "exported", label: "Exported", color: "var(--success, #2e7d32)" },
+    { key: "approved", label: "Approved, ready to export", color: "#4caf50" },
+    { key: "in_review", label: "In review", color: "var(--brand-blue, #1e4f9c)" },
+    { key: "submitted", label: "Submitted by QALICB", color: "#8fb3e8" },
+    { key: "drafting", label: "QALICB drafting", color: "#c9ccd1" },
+    { key: "overdue", label: "Overdue from QALICB", color: "var(--danger, #c62828)" },
+    { key: "none", label: "No requests this year", color: "#eceef1" },
+  ];
+  const now = Date.now();
+
   return (
     <>
+      {data.due.length > 0 && (
+        <div className="d-flex gap-8 flex-wrap mb-12">
+          {data.due.map((d) => {
+            const days = Math.ceil((new Date(d.dueDate).getTime() - now) / 86_400_000);
+            const cls = d.status === "complete" ? "badge-success" : d.status === "overdue" ? "badge-danger" : days <= 90 ? "badge-warning" : "badge-neutral";
+            return (
+              <span key={d.organization.id} className={`badge ${cls}`} title={d.basis ?? undefined}>
+                {data.due.length > 1 ? `${d.organization.name}: ` : ""}
+                {d.status === "complete"
+                  ? `Filed in AMIS ${fmtDate(d.completedOn)}`
+                  : `Due in AMIS ${fmtDate(d.dueDate)} · ${d.status === "overdue" ? `${-days} days overdue` : `${days} days`}`}
+              </span>
+            );
+          })}
+          {data.due.some((d) => d.basis?.includes("template")) && (
+            <span className="text-sm muted">Due date from the annual AMIS report obligation, a template to confirm against the Allocation Agreement.</span>
+          )}
+        </div>
+      )}
       <div className="stat-grid">
         <div className="stat-card stat-info">
           <div className="d-flex justify-between">
@@ -270,6 +300,22 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
               Workbooks are produced per project as the four-sheet TLR file, matching the AMIS certification workbook.
               The concept's six New/Update CSV templates and XML output are not built yet.
             </p>
+          </div>
+          <div className="card">
+            <h2>Project readiness</h2>
+            <ul className="date-list">
+              {readinessRows.map((r) => {
+                const n = data.deals.filter((d) => d.readiness === r.key).length;
+                if (!n && r.key === "none") return null;
+                return (
+                  <li key={r.key} className="d-flex justify-between">
+                    <span><span className="legend-dot" style={{ background: r.color }} /> {r.label}</span>
+                    <strong>{n}</strong>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-sm muted m-0">From each project's requirements for the year, as on the Projects tab: a project counts where its least advanced request is.</p>
           </div>
           <CarriedCard carried={data.carried} portal={portal} year={year} />
           <div className="card">
