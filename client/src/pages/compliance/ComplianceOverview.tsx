@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type AllocationDetail, type CdeObligationsResponse, type ComplianceAmis, type ComplianceEvent, type ComplianceProject } from "../../api/client";
+import { api, type AllocationDetail, type CdeObligationsResponse, type IlrStatusRow, type ComplianceAmis, type ComplianceEvent, type ComplianceProject } from "../../api/client";
 import CdeObligations from "./CdeObligations";
 import { useReportingYear } from "../shared/ReportingYear";
 import { fmtDate, fmtMillions, type CompliancePortal } from "./complianceShared";
@@ -20,11 +20,16 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
   const [events, setEvents] = useState<ComplianceEvent[] | null>(null);
   const [allocations, setAllocations] = useState<AllocationDetail[] | null>(null);
   const [obligations, setObligations] = useState<CdeObligationsResponse | null>(null);
+  const [ilrs, setIlrs] = useState<IlrStatusRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const base = `/${portal}/compliance`;
 
   const loadObligations = () => api.listCdeObligations().then(setObligations).catch(() => setObligations({ organizations: [], obligations: [] }));
   useEffect(() => { loadObligations(); }, []);
+
+  useEffect(() => {
+    api.listIlrs(year).then((r) => setIlrs(r.reports)).catch(() => setIlrs([]));
+  }, [year]);
 
   useEffect(() => {
     setProjects(null);
@@ -212,9 +217,16 @@ export default function ComplianceOverview({ portal }: { portal: CompliancePorta
               <div>
                 <div className="d-flex justify-between">
                   <strong>Institution Level Report</strong>
-                  <span className="badge badge-neutral">Not tracked</span>
+                  {ilrs && ilrs.length > 0 && (
+                    <span className={`badge ${ilrs.every((r) => r.certifiedOn) ? "badge-success" : "badge-neutral"}`}>
+                      {ilrs.filter((r) => r.certifiedOn).length} of {ilrs.length} certified
+                    </span>
+                  )}
                 </div>
-                <p className="text-sm muted">Scoped as an open item in the concept; not yet built.</p>
+                <p className="text-sm muted">
+                  {(ilrs ?? []).map((r) => r.certifiedOn ? `${r.organization.name}: certified ${fmtDate(r.certifiedOn)}.` : r.started ? `${r.organization.name}: ${r.progress.answered} of ${r.progress.asked} answered.` : `${r.organization.name}: not started.`).join(" ")}{" "}
+                  <Link to={`${base}/amis/ilr?year=${year}`}>Open ILR</Link>
+                </p>
               </div>
               <div>
                 <div className="d-flex justify-between">

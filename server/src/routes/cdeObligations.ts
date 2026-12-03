@@ -18,13 +18,13 @@ const IMPACT_WRITE: RoleCode[] = ["impact_super_admin", "impact_compliance_manag
 const CDE_WRITE: RoleCode[] = ["cde_admin", "cde_reviewer"];
 const DAY = 86_400_000;
 
-const isImpact = (req: Request) => req.user!.memberships.some((m) => IMPACT_READ.includes(m.roleCode));
-const canRead = (req: Request, orgId: string) => isImpact(req) || req.user!.memberships.some((m) => m.organizationId === orgId);
-const canWrite = (req: Request, orgId: string) =>
+export const isImpact = (req: Request) => req.user!.memberships.some((m) => IMPACT_READ.includes(m.roleCode));
+export const canRead = (req: Request, orgId: string) => isImpact(req) || req.user!.memberships.some((m) => m.organizationId === orgId);
+export const canWrite = (req: Request, orgId: string) =>
   req.user!.memberships.some((m) => IMPACT_WRITE.includes(m.roleCode)) ||
   req.user!.memberships.some((m) => m.organizationId === orgId && CDE_WRITE.includes(m.roleCode));
 
-async function visibleCdes(req: Request) {
+export async function visibleCdes(req: Request) {
   return prisma.organization.findMany({
     where: {
       organizationType: "cde",

@@ -1179,3 +1179,11 @@ tr.row-planned td { background: var(--bg); }
 /* CDE obligations */
 .oblig-org { border-top: 1px solid var(--border, #e5e7eb); padding-top: 12px; margin-top: 12px; }
 .btn-link { background: none; border: none; padding: 0 0 0 8px; color: var(--primary, #2563eb); cursor: pointer; font: inherit; text-decoration: underline; }
+
+/* Institution Level Report */
+.ilr-item { border-top: 1px solid var(--border, #e5e7eb); padding: 12px 0; }
+.ilr-label { font-weight: 600; margin-bottom: 4px; }
+.ilr-ref { display: inline-block; min-width: 3.5em; color: var(--muted, #6b7280); font-weight: 500; }
+.ilr-multi { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.ilr-hint { background: var(--surface-alt, #f3f6fb); border-left: 3px solid var(--primary, #2563eb); padding: 6px 10px; margin-top: 6px; }
+.ilr-field textarea { width: 100%; }

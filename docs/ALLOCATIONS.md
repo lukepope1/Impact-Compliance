@@ -121,4 +121,3 @@ They are on the Compliance Overview (`#cde-obligations`) and on the calendar's C
 - Attaching files (e.g. board minutes) to an obligation completion; the note records where it
   is filed. Editing an obligation rule's timing after creation (deactivate and re-add).
 - Linking reinvestment to marketplace projects.
-- The Institution Level Report.

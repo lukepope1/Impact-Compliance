@@ -432,6 +432,7 @@ model Organization {
   auditEvents            AuditEvent[]
   allocations            Allocation[]
   cdeObligations         CdeObligation[]
+  ilrReports             IlrReport[]
 
   @@map("organizations")
 }
@@ -1730,4 +1731,24 @@ model CdeObligationCompletion {
 
   @@unique([obligationId, periodEnd])
   @@map("cde_obligation_completions")
+}
+
+// The CDE's Institution Level Report for one fiscal year, prepared here and keyed into AMIS.
+// Answers are keyed by the catalog in src/lib/ilrCatalog.ts (tables are arrays of rows).
+model IlrReport {
+  id              String       @id @default(uuid())
+  organizationId  String       @map("organization_id")
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // The year the fiscal year ends in, as AMIS labels it (FYE 6/30/2026 -> 2026).
+  fiscalYear      Int          @map("fiscal_year")
+  answers         Json         @default("{}")
+  updatedById     String?      @map("updated_by")
+  // Recorded once the ILR has been certified and submitted in AMIS.
+  certifiedOn     DateTime?    @map("certified_on") @db.Date
+  certifiedById   String?      @map("certified_by")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  @@unique([organizationId, fiscalYear])
+  @@map("ilr_reports")
 }

@@ -28,6 +28,10 @@ than hand-coded. **Read [docs/TLR.md](docs/TLR.md) before changing anything TLR-
 it covers the catalog, storage, the export, and one open item (the date format has not
 been tested against a real AMIS upload).
 
+The Institution Level Report (ILR) is prepared on the platform and keyed into AMIS, which has
+no ILR upload. Its questions are hand-transcribed from the CDFI Fund guidance with page
+references. See [docs/ILR.md](docs/ILR.md).
+
 ## Getting started
 
 See [docs/LOCAL_DEV.md](docs/LOCAL_DEV.md) for the full start/stop flow (embedded Postgres,

@@ -647,6 +647,69 @@ export interface CdeObligationsResponse {
   obligations: CdeObligationRow[];
 }
 
+export type IlrFieldType = "yesno" | "pick" | "multi" | "currency" | "number" | "percent" | "text" | "longtext" | "date";
+export interface IlrField {
+  key: string;
+  ref: string;
+  label: string;
+  type: IlrFieldType;
+  options?: string[];
+  allowDontKnow?: boolean;
+  allowNa?: boolean;
+  when?: { key: string; equals?: string; includes?: string };
+  optional?: boolean;
+  maxLength?: number;
+  help?: string;
+  note?: string;
+  kind?: "field";
+}
+export interface IlrTable {
+  key: string;
+  ref: string;
+  label: string;
+  kind: "table";
+  columns: IlrField[];
+  when?: { key: string; equals: string };
+  help?: string;
+}
+export type IlrItem = IlrField | IlrTable;
+export interface IlrCatalog {
+  source: string;
+  sections: { key: string; title: string; page: number; items: IlrItem[] }[];
+}
+export interface IlrIssue { key: string; ref: string; level: "error" | "warning"; message: string }
+export interface IlrProgress { asked: number; answered: number }
+export interface IlrStatusRow {
+  organization: { id: string; name: string };
+  periodStart: string;
+  periodEnd: string;
+  started: boolean;
+  progress: IlrProgress;
+  errors: number;
+  certifiedOn: string | null;
+  updatedAt: string | null;
+  canEdit: boolean;
+}
+export interface IlrDetail {
+  organization: { id: string; name: string };
+  fiscalYear: number;
+  periodStart: string;
+  periodEnd: string;
+  answers: Record<string, unknown>;
+  totalFtes: number | null;
+  issues: IlrIssue[];
+  progress: IlrProgress;
+  certifiedOn: string | null;
+  updatedAt: string | null;
+  canEdit: boolean;
+  suggestions: {
+    qeisInYear: { round: string; subCde: string; date: string; amount: number; investor: string | null; form8874aSentAt: string | null }[];
+    overAllocation: { round: string; allocation: number; issued: number; excess: number }[];
+    activeSubCdes: string[];
+    form8874aMissing: number;
+  };
+}
+
 export interface PortfolioSummary {
   year: number;
   deals: {
@@ -940,6 +1003,18 @@ export const api = {
     request<{ events: ComplianceEvent[] }>(`/compliance/calendar?from=${from}&to=${to}`),
   getComplianceDocuments: (year: number) => request<ComplianceDocuments>(`/compliance/documents?year=${year}`),
   getComplianceAmis: (year: number) => request<ComplianceAmis>(`/compliance/amis?year=${year}`),
+
+  getIlrCatalog: () => request<IlrCatalog>("/ilr/catalog"),
+  listIlrs: (year: number) => request<{ fiscalYear: number; reports: IlrStatusRow[] }>(`/ilr?year=${year}`),
+  getIlr: (orgId: string, year: number) => request<IlrDetail>(`/ilr/${orgId}/${year}`),
+  saveIlr: (orgId: string, year: number, answers: Record<string, unknown>) =>
+    request<{ ok: true; issues: IlrIssue[]; progress: IlrProgress; totalFtes: number | null; updatedAt: string }>(`/ilr/${orgId}/${year}`, {
+      method: "PUT",
+      body: JSON.stringify({ answers }),
+    }),
+  setIlrCertified: (orgId: string, year: number, certifiedOn: string | null) =>
+    request<{ ok: true }>(`/ilr/${orgId}/${year}/certified`, { method: "PUT", body: JSON.stringify({ certifiedOn }) }),
+  downloadIlrWorksheet: (orgId: string, year: number, fileName: string) => downloadFile(`/ilr/${orgId}/${year}/worksheet.xlsx`, fileName),
 
   listCdeObligations: () => request<CdeObligationsResponse>("/cde-obligations"),
   setCdeObligationOccurrence: (obligationId: string, periodEnd: string, done: boolean, note?: string | null) =>

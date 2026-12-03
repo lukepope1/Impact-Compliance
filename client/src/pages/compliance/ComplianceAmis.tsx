@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type ComplianceAmis as AmisData, type TlrValidationIssue } from "../../api/client";
+import { api, type ComplianceAmis as AmisData, type IlrStatusRow, type TlrValidationIssue } from "../../api/client";
 import { useReportingYear } from "../shared/ReportingYear";
 import { fmtDate, type CompliancePortal } from "./complianceShared";
 
@@ -23,6 +23,10 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
   const [error, setError] = useState<string | null>(null);
   const [lastRun, setLastRun] = useState<Date | null>(null);
   const [running, setRunning] = useState(false);
+  const [ilrs, setIlrs] = useState<IlrStatusRow[] | null>(null);
+  useEffect(() => {
+    api.listIlrs(year).then((r) => setIlrs(r.reports)).catch(() => setIlrs([]));
+  }, [year]);
 
   function run() {
     setRunning(true);
@@ -76,8 +80,19 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
           <div className="text-sm muted mt-8">{total - exported} still to export · {errors.length} validation {errors.length === 1 ? "error" : "errors"}</div>
         </div>
         <div className="stat-card stat-pending">
-          <div className="d-flex justify-between"><strong>Institution Level Report</strong><span className="badge badge-neutral">Not built</span></div>
-          <div className="text-sm muted mt-8">An open item in the concept.</div>
+          <div className="d-flex justify-between">
+            <strong>Institution Level Report</strong>
+            <span className="badge badge-info">{ilrs ? `${ilrs.filter((r) => r.certifiedOn).length} of ${ilrs.length} certified` : "…"}</span>
+          </div>
+          {(ilrs ?? []).map((r) => (
+            <div key={r.organization.id} className="text-sm mt-8">
+              <Link to={`/${portal}/compliance/amis/ilr?year=${year}&org=${r.organization.id}`}>{r.organization.name}</Link>
+              <span className="muted">
+                {" · "}
+                {r.certifiedOn ? `certified ${fmtDate(r.certifiedOn)}` : r.started ? `${r.progress.answered} of ${r.progress.asked} answered, ${r.errors} ${r.errors === 1 ? "error" : "errors"}` : "not started"}
+              </span>
+            </div>
+          ))}
         </div>
         <div className="stat-card stat-pending">
           <div className="d-flex justify-between"><strong>Compliance questions</strong><span className="badge badge-neutral">Not built</span></div>
