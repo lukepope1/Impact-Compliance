@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type Deal } from "../api/client";
+import DealQeiCloseouts from "./shared/DealQeiCloseouts";
 
 // Mirrors deals.ts's ALLOWED_TRANSITIONS exactly — only used to populate the dropdown
 // with sensible options; the server is the actual enforcement point regardless of what
@@ -126,6 +127,7 @@ export default function DealDetail() {
         {" · "}
         <Link to={`/impact/deals/${dealId}/amis`}>AMIS readiness & export</Link>
       </div>
+      {dealId && <DealQeiCloseouts portal="impact" dealId={dealId} />}
       <p className="muted">
         The QALICB and CDE portals require signing in as a user with that portal's role —
         log out and sign in as one of the seeded demo accounts to try them.

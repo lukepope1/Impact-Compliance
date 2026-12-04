@@ -152,7 +152,7 @@ async function buildCloseout(q: LoadedQei, now = new Date()) {
   };
 }
 
-/** Every closed QEI of the CDEs the user can see, with its closeout status. */
+/** Every closed QEI of the CDEs the user can see, with its closeout status. ?dealId= keeps the QEIs funding that deal. */
 qeiCloseoutsRouter.get("/", async (req, res) => {
   const orgs = await visibleCdes(req);
   const qeis = await prisma.qei.findMany({
@@ -160,9 +160,11 @@ qeiCloseoutsRouter.get("/", async (req, res) => {
     include: QEI_INCLUDE,
     orderBy: { qeiDate: "asc" },
   });
+  const dealId = typeof req.query.dealId === "string" ? req.query.dealId : null;
   const closeouts = [];
   for (const q of qeis) {
     const { detail, projects, transactions, ...summary } = await buildCloseout(q);
+    if (dealId && !projects.some((p) => p.dealId === dealId)) continue;
     closeouts.push({ ...summary, projects: projects.length, transactions: transactions.length, canEdit: canWrite(req, summary.organizationId) });
   }
   res.json({ guide: GUIDE, closeouts });

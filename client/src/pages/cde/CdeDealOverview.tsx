@@ -14,6 +14,7 @@ import {
 import { useAuth } from "../../auth/AuthContext";
 import { dealStatusBadgeClass } from "../shared/StatusBadge";
 import { formatCurrency } from "../../utils/format";
+import DealQeiCloseouts from "../shared/DealQeiCloseouts";
 
 function fmt(d: string | null) {
   return d ? new Date(d).toLocaleDateString(undefined, { timeZone: "UTC" }) : "—";
@@ -186,6 +187,8 @@ export default function CdeDealOverview() {
           {amisMissing > 0 && <div className="badge-stack"><span className="badge badge-warning">{amisMissing} missing</span></div>}
         </div>
       </div>
+
+      {dealId && <DealQeiCloseouts portal="cde" dealId={dealId} />}
 
       <div className="split">
         <div className="split-main">

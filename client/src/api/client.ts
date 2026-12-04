@@ -1203,7 +1203,8 @@ export const api = {
   getComplianceQuestions: (orgId: string, year: number) => request<ComplianceQuestionsDetail>(`/compliance-questions/${orgId}/${year}`),
   answerComplianceQuestion: (orgId: string, year: number, commitmentId: string, body: { explanation?: string; confirm?: boolean }) =>
     request<ComplianceQuestionsDetail>(`/compliance-questions/${orgId}/${year}/${commitmentId}`, { method: "PUT", body: JSON.stringify(body) }),
-  listQeiCloseouts: () => request<{ guide: { title: string; url: string }; closeouts: QeiCloseoutRow[] }>(`/qei-closeouts`),
+  listQeiCloseouts: (dealId?: string) =>
+    request<{ guide: { title: string; url: string }; closeouts: QeiCloseoutRow[] }>(`/qei-closeouts${dealId ? `?dealId=${encodeURIComponent(dealId)}` : ""}`),
   getQeiCloseout: (qeiId: string) => request<QeiCloseoutDetail>(`/qei-closeouts/${qeiId}`),
   saveQeiCloseoutDetail: (qeiId: string, body: { loanLossReserves?: number | null; llrUsage?: string | null; llrUsageOther?: string | null }) =>
     request<{ closeout: QeiCloseoutFull }>(`/qei-closeouts/${qeiId}`, { method: "PUT", body: JSON.stringify(body) }),
