@@ -317,7 +317,7 @@ export default function DealSetup() {
                 <td>{c.allocationAmount ? formatCurrency(c.allocationAmount) : "—"}</td>
                 <td>
                   <button onClick={() => startEditCde(c)}>Edit</button>{" "}
-                  <Link to={`/impact/organizations/${c.cdeOrganization.id}`}>People</Link>
+                  <Link to={`/impact/admin/organizations/${c.cdeOrganization.id}`}>People</Link>
                 </td>
               </tr>
             ))}

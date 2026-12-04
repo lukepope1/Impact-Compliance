@@ -9,6 +9,9 @@ const ROLE_HELP: Record<string, string> = {
   cde_viewer: "Read-only",
   qalicb_admin: "Submits evidence and answers for the business",
   qalicb_contributor: "Prepares evidence and answers",
+  impact_super_admin: "Everything, including making other super admins",
+  impact_compliance_manager: "Runs deals and compliance; manages organizations and people",
+  impact_analyst: "Works deals and compliance; no admin access",
 };
 
 /** CDE and QALICB organizations, and the people in each: create one, invite people, resend invites. */
@@ -27,7 +30,6 @@ export default function Organizations() {
 
   return (
     <main>
-      <h1>Organizations &amp; people</h1>
       <p className="muted">CDEs and QALICBs on the platform. Add a CDE here or from a deal&apos;s setup, then invite its people. Each person gets a one-time link to set a password.</p>
       {error && <div className="alert alert-error">{error}</div>}
       <div className="d-grid cols-2 gap-12 items-start">
@@ -35,7 +37,7 @@ export default function Organizations() {
           <NewOrganizationForm
             onCreated={(o) => {
               loadOrgs();
-              navigate(`/impact/organizations/${o.id}`);
+              navigate(`/impact/admin/organizations/${o.id}`);
             }}
           />
           <div className="card">
@@ -47,7 +49,7 @@ export default function Organizations() {
                 <ul className="m-0">
                   {orgs?.filter((o) => o.organizationType === type).map((o) => (
                     <li key={o.id}>
-                      {o.id === orgId ? <strong>{o.legalName}</strong> : <Link to={`/impact/organizations/${o.id}`}>{o.legalName}</Link>}
+                      {o.id === orgId ? <strong>{o.legalName}</strong> : <Link to={`/impact/admin/organizations/${o.id}`}>{o.legalName}</Link>}
                     </li>
                   ))}
                 </ul>
@@ -124,7 +126,7 @@ export function NewOrganizationForm({ onCreated, fixedType, compact }: { onCreat
   );
 }
 
-function OrganizationPeople({ orgId }: { orgId: string }) {
+export function OrganizationPeople({ orgId }: { orgId: string }) {
   const [data, setData] = useState<OrganizationMembers | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "", roleCode: "" });
@@ -136,7 +138,7 @@ function OrganizationPeople({ orgId }: { orgId: string }) {
       .getOrganizationMembers(orgId)
       .then((d) => {
         setData(d);
-        setForm((f) => ({ ...f, roleCode: f.roleCode || d.allowedRoles[1] || d.allowedRoles[0] || "" }));
+        setForm((f) => ({ ...f, roleCode: f.roleCode || (d.allowedRoles.includes("impact_analyst") ? "impact_analyst" : d.allowedRoles[1] || d.allowedRoles[0] || "") }));
       })
       .catch((e) => setError(String(e.message ?? e)));
   }
@@ -184,7 +186,7 @@ function OrganizationPeople({ orgId }: { orgId: string }) {
       <div className="card">
         <h2 className="mt-0">{data.organization.legalName}</h2>
         <p className="muted text-sm">
-          {data.organization.organizationType === "cde" ? "CDE" : "QALICB"} · fiscal year ends {data.organization.fiscalYearEndMonth}/{data.organization.fiscalYearEndDay}
+          {data.organization.organizationType === "cde" ? "CDE" : data.organization.organizationType === "qalicb" ? "QALICB" : "Impact Marketplace"} · fiscal year ends {data.organization.fiscalYearEndMonth}/{data.organization.fiscalYearEndDay}
         </p>
         {error && <div className="alert alert-error">{error}</div>}
         {result && <InviteResultNotice email={result.email} r={result.r} kind={result.kind} />}

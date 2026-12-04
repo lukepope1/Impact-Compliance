@@ -1,4 +1,4 @@
-import { Route, Routes, Navigate } from "react-router-dom";
+import { Route, Routes, Navigate, useParams } from "react-router-dom";
 import ImpactLayout from "./pages/impact/ImpactLayout";
 import DealList from "./pages/DealList";
 import DealDetail from "./pages/DealDetail";
@@ -48,6 +48,8 @@ import Login from "./auth/Login";
 import AcceptInvite from "./auth/AcceptInvite";
 import { ForgotPassword, ResetPassword } from "./auth/PasswordReset";
 import Organizations from "./pages/impact/Organizations";
+import AdminLayout from "./pages/impact/AdminLayout";
+import ImpactTeam from "./pages/impact/ImpactTeam";
 
 export default function App() {
   return (
@@ -79,8 +81,15 @@ export default function App() {
           </Route>
           <Route path="deals" element={<DealList />} />
           <Route path="deals/new" element={<NewDeal />} />
-          <Route path="organizations" element={<Organizations />} />
-          <Route path="organizations/:orgId" element={<Organizations />} />
+          <Route path="admin" element={<AdminLayout />}>
+            <Route index element={<Navigate to="organizations" replace />} />
+            <Route path="organizations" element={<Organizations />} />
+            <Route path="organizations/:orgId" element={<Organizations />} />
+            <Route path="team" element={<ImpactTeam />} />
+          </Route>
+          {/* Old addresses, kept so bookmarks and links still land. */}
+          <Route path="organizations" element={<Navigate to="/impact/admin/organizations" replace />} />
+          <Route path="organizations/:orgId" element={<OrganizationRedirect />} />
           <Route path="review-queue" element={<ReviewQueueAll portal="impact" stage="impact" />} />
           <Route path="amis" element={<AmisAll portal="impact" />} />
           <Route path="issues" element={<IssuesAll portal="impact" />} />
@@ -163,4 +172,9 @@ export default function App() {
       </Routes>
     </>
   );
+}
+
+function OrganizationRedirect() {
+  const { orgId } = useParams();
+  return <Navigate to={`/impact/admin/organizations/${orgId}`} replace />;
 }

@@ -9,6 +9,8 @@ export interface NavItem {
   to: string;
   label: string;
   end?: boolean;
+  /** Shown only to users holding one of these roles. */
+  roles?: string[];
 }
 
 /**
@@ -56,7 +58,7 @@ export default function PortalLayout({
       </nav>
       <div className="portal-shell">
         <aside className="portal-sidebar">
-          {navItems.map((item) => (
+          {navItems.filter((item) => !item.roles || user?.memberships.some((m) => item.roles!.includes(m.roleCode))).map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end}>
               {item.label}
             </NavLink>

@@ -41,6 +41,13 @@ Passwords set from an invite must be at least 12 characters.
 
 `APP_URL` sets the address invite links point to, e.g. `https://compliance.example.com`. Without it, links use the address the inviting admin's browser is on, then `CLIENT_ORIGIN`.
 
+## Admin tab
+
+The Impact sidebar has an **Admin** tab, shown only to super admins and compliance managers (analysts don’t see it).
+
+- **Organizations & people** (`/impact/admin/organizations`): CDEs and QALICBs and their people. Old `/impact/organizations` links redirect here.
+- **Impact team** (`/impact/admin/team`): Impact Marketplace’s own staff. Invite colleagues as analyst, compliance manager or super admin. Only a super admin can make someone a super admin.
+
 ## Password reset
 
 - **Self-service:** "Forgot password?" on the sign-in page asks for an email. The reply is the same whether or not the email has an account, so it cannot be used to find out who is on the platform. The link goes only to that inbox.

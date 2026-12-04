@@ -11,6 +11,7 @@ const ADMIN_ROLES = ["impact_super_admin", "impact_compliance_manager"] as const
 const ROLES_BY_TYPE: Record<string, string[]> = {
   cde: ["cde_admin", "cde_reviewer", "cde_viewer"],
   qalicb: ["qalicb_admin", "qalicb_contributor"],
+  impact_marketplace: ["impact_super_admin", "impact_compliance_manager", "impact_analyst"],
 };
 
 export const organizationsRouter = Router();
@@ -185,6 +186,9 @@ organizationsRouter.post("/:organizationId/invites", requireRole(...ADMIN_ROLES)
   const allowed = ROLES_BY_TYPE[org.organizationType];
   if (!allowed) return res.status(422).json({ error: "People can't be invited to this kind of organization here" });
   if (!allowed.includes(parsed.data.roleCode)) return res.status(400).json({ error: `Role must be one of: ${allowed.join(", ")}` });
+  if (parsed.data.roleCode === "impact_super_admin" && !req.user?.memberships.some((m) => m.roleCode === "impact_super_admin")) {
+    return res.status(403).json({ error: "Only a super admin can make someone a super admin" });
+  }
   const { email, firstName, lastName, roleCode } = parsed.data;
 
   const existing = await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, include: { memberships: true } });
