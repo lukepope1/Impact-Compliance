@@ -6,6 +6,7 @@ import { seedTlrCatalog } from "./seedTlrCatalog";
 import { seedDemoAllocations } from "./demoAllocations";
 import { seedDemoObligations } from "./demoObligations";
 import { seedDemoLoanStatus } from "./demoLoanStatus";
+import { repairImpactDealAccess } from "./repairDealAccess";
 
 const prisma = new PrismaClient();
 
@@ -33,6 +34,7 @@ async function main() {
     console.log("Demo allocations:", await seedDemoAllocations(prisma));
     console.log("Demo CDE obligations:", await seedDemoObligations(prisma));
     console.log("Demo Loan Status/Purpose:", await seedDemoLoanStatus(prisma));
+    console.log("Impact deal access repair:", await repairImpactDealAccess(prisma));
     return;
   }
 

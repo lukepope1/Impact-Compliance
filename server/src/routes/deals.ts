@@ -46,8 +46,22 @@ dealsRouter.post("/", requireRole("impact_super_admin", "impact_compliance_manag
     return res.status(400).json({ error: parsed.error.flatten() });
   }
 
+  // The creator's Impact organization manages the deal. Without this access row the deal is
+  // created but every deal-scoped check (requireDealAccess, requireRoleOnDealOrg) refuses
+  // even the person who just made it.
+  const impactOrg = await prisma.organization.findFirst({
+    where: { organizationType: "impact_marketplace", id: { in: req.user!.memberships.map((m) => m.organizationId) } },
+  });
+  if (!impactOrg) return res.status(403).json({ error: "Only Impact Marketplace staff can create deals" });
+
   const deal = await prisma.deal.create({
-    data: { ...parsed.data, createdById: req.user!.id },
+    data: {
+      ...parsed.data,
+      createdById: req.user!.id,
+      organizationAccess: {
+        create: { organizationId: impactOrg.id, dealRole: "impact_manager", canViewSharedEvidence: true, canSubmit: true, canReview: true, canApprove: true, canExport: true },
+      },
+    },
   });
 
   await recordAuditEvent(req, { dealId: deal.id, objectType: "deal", objectId: deal.id, action: "create", afterData: deal });
