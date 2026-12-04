@@ -45,6 +45,8 @@ import ComplianceCalendar from "./pages/compliance/ComplianceCalendar";
 import ComplianceDocuments from "./pages/compliance/ComplianceDocuments";
 import NotFound from "./pages/shared/NotFound";
 import Login from "./auth/Login";
+import AcceptInvite from "./auth/AcceptInvite";
+import Organizations from "./pages/impact/Organizations";
 
 export default function App() {
   return (
@@ -57,6 +59,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/impact/deals" replace />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/accept-invite" element={<AcceptInvite />} />
         <Route path="/notifications/preferences" element={<NotificationPreferences />} />
 
         <Route path="/impact" element={<ImpactLayout />}>
@@ -73,6 +76,8 @@ export default function App() {
           </Route>
           <Route path="deals" element={<DealList />} />
           <Route path="deals/new" element={<NewDeal />} />
+          <Route path="organizations" element={<Organizations />} />
+          <Route path="organizations/:orgId" element={<Organizations />} />
           <Route path="review-queue" element={<ReviewQueueAll portal="impact" stage="impact" />} />
           <Route path="amis" element={<AmisAll portal="impact" />} />
           <Route path="issues" element={<IssuesAll portal="impact" />} />

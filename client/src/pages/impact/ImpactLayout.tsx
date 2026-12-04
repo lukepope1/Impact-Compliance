@@ -8,6 +8,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/impact/issues", label: "Issues" },
   { to: "/impact/documents", label: "Documents" },
   { to: "/impact/messages", label: "Messages" },
+  { to: "/impact/organizations", label: "Organizations" },
   { to: "/impact/audit", label: "Audit Log" },
 ];
 

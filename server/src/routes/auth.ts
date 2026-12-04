@@ -4,6 +4,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { signAccessToken, verifyAccessToken } from "../lib/authTokens";
+import { findUsableInvite, MIN_PASSWORD_LENGTH } from "../lib/invites";
 
 export const authRouter = Router();
 
@@ -105,4 +106,32 @@ authRouter.get("/me", async (req, res) => {
   } catch {
     return res.status(401).json({ error: "Invalid or expired token" });
   }
+});
+
+/** What the set-password page shows. Says only whether the link works, not why it doesn't. */
+authRouter.get("/invite/:token", loginLimiter, async (req, res) => {
+  const invite = await findUsableInvite(req.params.token);
+  if (!invite) return res.status(404).json({ error: "This invite link is invalid, expired or already used. Ask Impact Marketplace to send a new one." });
+  res.json({
+    email: invite.user.email,
+    firstName: invite.user.firstName,
+    organizations: invite.user.memberships.map((m) => m.organization.legalName),
+    minPasswordLength: MIN_PASSWORD_LENGTH,
+  });
+});
+
+const acceptSchema = z.object({ token: z.string().min(10), password: z.string().min(MIN_PASSWORD_LENGTH).max(200) });
+
+/** Sets the password from an invite link, uses up the link and activates the account. */
+authRouter.post("/accept-invite", loginLimiter, async (req, res) => {
+  const parsed = acceptSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters` });
+  const invite = await findUsableInvite(parsed.data.token);
+  if (!invite) return res.status(404).json({ error: "This invite link is invalid, expired or already used. Ask Impact Marketplace to send a new one." });
+  const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: invite.userId }, data: { passwordHash, status: "active" } }),
+    prisma.userInvite.update({ where: { id: invite.id }, data: { usedAt: new Date() } }),
+  ]);
+  res.json({ email: invite.user.email });
 });

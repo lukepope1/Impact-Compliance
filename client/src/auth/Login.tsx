@@ -10,7 +10,7 @@ const DEMO_ACCOUNTS = [
 ];
 const DEMO_PASSWORD = "password123";
 
-function portalForRole(roleCode: string) {
+export function portalForRole(roleCode: string) {
   if (roleCode.startsWith("impact_")) return "/impact/deals";
   if (roleCode.startsWith("qalicb_")) return "/qalicb";
   if (roleCode.startsWith("cde_")) return "/cde";

@@ -110,7 +110,44 @@ export interface DealParty {
 export interface Organization {
   id: string;
   legalName: string;
+  displayName?: string | null;
   organizationType: string;
+  fiscalYearEndMonth?: number;
+  fiscalYearEndDay?: number;
+}
+
+export interface OrganizationMember {
+  membershipId: string;
+  roleCode: string;
+  membershipStatus: string;
+  userId: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  userStatus: "invited" | "active" | "disabled";
+  lastLoginAt: string | null;
+  invite: { sentAt: string; expiresAt: string; accepted: boolean; revoked: boolean } | null;
+}
+
+export interface OrganizationMembers {
+  organization: Organization & { fiscalYearEndMonth: number; fiscalYearEndDay: number };
+  allowedRoles: string[];
+  members: OrganizationMember[];
+}
+
+export interface InviteResult {
+  userId?: string;
+  addedExistingUser?: boolean;
+  inviteUrl?: string;
+  expiresAt?: string;
+  emailStatus?: "sent" | "failed";
+}
+
+export interface InviteInfo {
+  email: string;
+  firstName: string | null;
+  organizations: string[];
+  minPasswordLength: number;
 }
 
 export interface CdeParticipation {
@@ -1075,6 +1112,16 @@ export const api = {
   listOrganizations: (type?: string) =>
     request<Organization[]>(`/organizations${type ? `?type=${type}` : ""}`),
   /** Renames the organization everywhere, not just on the deal it was edited from. */
+  createOrganization: (data: { organizationType: "cde" | "qalicb"; legalName: string; displayName?: string | null; fiscalYearEndMonth: number; fiscalYearEndDay: number }) =>
+    request<Organization>(`/organizations`, { method: "POST", body: JSON.stringify(data) }),
+  getOrganizationMembers: (organizationId: string) => request<OrganizationMembers>(`/organizations/${organizationId}/members`),
+  inviteToOrganization: (organizationId: string, data: { email: string; firstName: string; lastName: string; roleCode: string }) =>
+    request<InviteResult>(`/organizations/${organizationId}/invites`, { method: "POST", body: JSON.stringify(data) }),
+  resendInvite: (organizationId: string, userId: string) =>
+    request<InviteResult>(`/organizations/${organizationId}/invites/${userId}/resend`, { method: "POST" }),
+  getInvite: (token: string) => request<InviteInfo>(`/auth/invite/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, password: string) =>
+    request<{ email: string }>(`/auth/accept-invite`, { method: "POST", body: JSON.stringify({ token, password }) }),
   renameOrganization: (organizationId: string, legalName: string) =>
     request<Organization>(`/organizations/${organizationId}`, { method: "PATCH", body: JSON.stringify({ legalName }) }),
 

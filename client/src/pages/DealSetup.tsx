@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { api, type CdeParticipation, type Deal, type DealParty, type Organization, type ProjectAddress } from "../api/client";
 import { formatCurrency, humanize } from "../utils/format";
 import ImpactCommitments from "./ImpactCommitments";
+import { NewOrganizationForm } from "./impact/Organizations";
 
 const PARTY_ROLES = [
   "borrower",
@@ -27,6 +28,7 @@ export default function DealSetup() {
   const [parties, setParties] = useState<DealParty[]>([]);
   const [cdes, setCdes] = useState<CdeParticipation[]>([]);
   const [cdeOrgs, setCdeOrgs] = useState<Organization[]>([]);
+  const [showNewCde, setShowNewCde] = useState(false);
   const [address, setAddress] = useState<ProjectAddress | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -313,7 +315,10 @@ export default function DealSetup() {
                 <td>{c.allocationControlNumber ?? "—"}</td>
                 <td>{c.qeiAmount ? formatCurrency(c.qeiAmount) : "—"}</td>
                 <td>{c.allocationAmount ? formatCurrency(c.allocationAmount) : "—"}</td>
-                <td><button onClick={() => startEditCde(c)}>Edit</button></td>
+                <td>
+                  <button onClick={() => startEditCde(c)}>Edit</button>{" "}
+                  <Link to={`/impact/organizations/${c.cdeOrganization.id}`}>People</Link>
+                </td>
               </tr>
             ))}
             {cdes.length === 0 && <tr><td className="state-cell" colSpan={7}>No CDEs yet.</td></tr>}
@@ -376,7 +381,21 @@ export default function DealSetup() {
             /> Lead CDE
           </label>
           <button type="submit">+ Add CDE</button>
+          <button type="button" className="btn-link" onClick={() => setShowNewCde((v) => !v)}>
+            {showNewCde ? "Cancel new CDE" : "CDE not listed? Create it"}
+          </button>
         </form>
+        {showNewCde && (
+          <NewOrganizationForm
+            fixedType="cde"
+            compact
+            onCreated={(o) => {
+              setShowNewCde(false);
+              api.listOrganizations("cde").then(setCdeOrgs);
+              setNewCde((n) => ({ ...n, cdeOrganizationId: o.id }));
+            }}
+          />
+        )}
       </div>
 
       <p><Link to={`/impact/deals/${dealId}/requirements`}>Next step: configure requirements →</Link></p>
