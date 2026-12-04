@@ -151,6 +151,9 @@ export interface QliciRow {
 export interface RequirementSource {
   id: string;
   sourceDocumentName: string;
+  /** The uploaded document this citation points to. Null if none, or if the user can't open it. */
+  sourceDocument?: { id: string; title: string; documentType: string } | null;
+  pageReference?: string | null;
   sectionReference: string | null;
   sourceExcerpt: string | null;
   sourcePriority: number;
@@ -187,6 +190,7 @@ export interface DocumentSummary {
   documentType: string;
   title: string;
   shareScope: string;
+  ownerOrganizationId?: string | null;
   status: string;
   currentVersion: number;
   reportingPeriodStart: string | null;
@@ -1122,11 +1126,13 @@ export const api = {
       cadence: string;
       dueRule: Record<string, unknown>;
       severity?: string;
-      sources?: { sourceDocumentName: string; sectionReference?: string; sourceExcerpt?: string }[];
+      sources?: { sourceDocumentName: string; sourceDocumentId?: string; sectionReference?: string; pageReference?: string; sourceExcerpt?: string }[];
     }
   ) => request<RequirementDefinition>(`/deals/${dealId}/requirement-definitions`, { method: "POST", body: JSON.stringify(data) }),
   publishRequirementDefinition: (dealId: string, id: string) =>
     request<RequirementDefinition>(`/deals/${dealId}/requirement-definitions/${id}/publish`, { method: "POST" }),
+  linkRequirementSource: (dealId: string, defId: string, sourceId: string, data: { sourceDocumentId: string | null; pageReference?: string | null }) =>
+    request<RequirementSource>(`/deals/${dealId}/requirement-definitions/${defId}/sources/${sourceId}`, { method: "PATCH", body: JSON.stringify(data) }),
   resolveConflict: (dealId: string, id: string, data: { conflictStatus: string; conflictResolutionNote: string }) =>
     request<RequirementDefinition>(`/deals/${dealId}/requirement-definitions/${id}/conflict`, {
       method: "PATCH",

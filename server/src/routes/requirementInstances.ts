@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { recordAuditEvent } from "../lib/audit";
 import { requireDealAccess, requireRoleOnDealOrg } from "../middleware/auth";
+import { canAccessDocument, orgTypeMap } from "../lib/documentAccess";
 import { generatePeriods, computeIsOverdue, computeDisplayStatus, type DueRule } from "../lib/deadlineEngine";
 import { recomputeDealDeadlines } from "../lib/deadlineSweep";
 import { generateInstancesFor } from "../lib/requirementGeneration";
@@ -57,7 +58,7 @@ requirementInstancesRouter.get("/:instanceId", requireDealAccess, async (req, re
   const instance = await prisma.requirementInstance.findUnique({
     where: { id: req.params.instanceId },
     include: {
-      requirementDefinition: { include: { sources: true } },
+      requirementDefinition: { include: { sources: { include: { sourceDocument: true } } } },
       responsibleParty: { select: { legalName: true, partyRole: true } },
       submissions: {
         orderBy: { submissionVersion: "desc" },
@@ -66,7 +67,16 @@ requirementInstancesRouter.get("/:instanceId", requireDealAccess, async (req, re
     },
   });
   if (!instance || instance.dealId !== req.params.dealId) return res.status(404).json({ error: "Requirement instance not found" });
-  res.json(instance);
+  // A source's document is named for everyone, but linked only for users who may open it.
+  const orgIds = req.user!.memberships.map((m) => m.organizationId);
+  const types = await orgTypeMap(orgIds);
+  const sources = [];
+  for (const s of instance.requirementDefinition.sources) {
+    const doc = s.sourceDocument;
+    const visible = doc && doc.status !== "deleted" && (await canAccessDocument(doc, orgIds, types));
+    sources.push({ ...s, sourceDocument: visible ? { id: doc.id, title: doc.title, documentType: doc.documentType, currentVersion: doc.currentVersion } : null });
+  }
+  res.json({ ...instance, requirementDefinition: { ...instance.requirementDefinition, sources } });
 });
 
 /**

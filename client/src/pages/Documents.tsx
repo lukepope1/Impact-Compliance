@@ -1,11 +1,34 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { api, type DocumentSummary } from "../api/client";
+import { useAuth } from "../auth/AuthContext";
 import { humanize } from "../utils/format";
 import { ScanStatusBadge } from "./shared/StatusBadge";
 
-const DOCUMENT_TYPES = ["financial_statement", "rent_roll", "tax_return", "cbr", "compliance_certificate", "other"];
+const EVIDENCE_TYPES = ["financial_statement", "rent_roll", "tax_return", "cbr", "compliance_certificate"];
+/** Closing documents, which Impact builds a deal's requirements from. */
+export const CLOSING_DOCUMENT_TYPES = [
+  "qlici_loan_agreement",
+  "qlici_note",
+  "community_benefits_agreement",
+  "fee_agreement",
+  "investment_fund_operating_agreement",
+  "put_call_agreement",
+  "leverage_loan_documents",
+  "disbursing_agreement",
+  "guaranty",
+  "indemnity_agreement",
+  "financial_forecast",
+  "flow_of_funds",
+  "closing_checklist",
+  "post_closing_summary",
+  "other_closing_document",
+];
+const DOCUMENT_TYPES = [...EVIDENCE_TYPES, ...CLOSING_DOCUMENT_TYPES, "other"];
 const SHARE_SCOPES = ["impact_only", "qalicb_and_impact", "deal_shared", "selected_cdes", "cde_private"];
+/** What a CDE may choose (the server enforces the same). It always sees its own uploads. */
+const CDE_SHARE_SCOPES = ["impact_only", "deal_shared"];
+const CDE_SCOPE_LABEL: Record<string, string> = { impact_only: "Impact Marketplace and my CDE", deal_shared: "Everyone on the deal" };
 
 function formatBytes(n: string | number | null) {
   if (n == null) return "—";
@@ -17,9 +40,15 @@ function formatBytes(n: string | number | null) {
 
 export default function Documents() {
   const { dealId } = useParams();
+  const { user } = useAuth();
+  const isCde = !!user && user.memberships.length > 0 && user.memberships.every((m) => m.roleCode.startsWith("cde_"));
+  const myOrgIds = new Set(user?.memberships.map((m) => m.organizationId) ?? []);
+  const uploadTypes = isCde ? [...CLOSING_DOCUMENT_TYPES, "other"] : DOCUMENT_TYPES;
+  const uploadScopes = isCde ? CDE_SHARE_SCOPES : SHARE_SCOPES;
+  const scopeLabel = (s: string) => (isCde && CDE_SCOPE_LABEL[s]) || humanize(s);
   const [docs, setDocs] = useState<DocumentSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [meta, setMeta] = useState({ documentType: DOCUMENT_TYPES[0], title: "", shareScope: "deal_shared" });
+  const [meta, setMeta] = useState({ documentType: uploadTypes[0], title: "", shareScope: isCde ? "impact_only" : "deal_shared" });
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -142,18 +171,27 @@ export default function Documents() {
       {error && <div className="alert alert-error">{error}</div>}
 
       <form className="card form-stack form-stack--narrow" onSubmit={upload}>
-        <h2>Upload evidence</h2>
+        <h2>{isCde ? "Upload a closing document" : "Upload a document"}</h2>
+        {isCde && (
+          <p className="text-sm muted m-0">
+            Send Impact Marketplace the executed closing documents (loan agreement, notes, CBA, fee agreements). Impact builds this deal&apos;s compliance requirements from them and
+            links each requirement to the clause it comes from.
+          </p>
+        )}
         <input
-          placeholder="Title (e.g. Q2 2026 Balance Sheet)"
+          placeholder={isCde ? "Title (e.g. QLICI Loan Agreement, executed)" : "Title (e.g. Q2 2026 Balance Sheet)"}
           value={meta.title}
           onChange={(e) => setMeta({ ...meta, title: e.target.value })}
         />
         <select value={meta.documentType} onChange={(e) => setMeta({ ...meta, documentType: e.target.value })}>
-          {DOCUMENT_TYPES.map((t) => <option key={t} value={t}>{humanize(t)}</option>)}
+          {uploadTypes.map((t) => <option key={t} value={t}>{humanize(t)}</option>)}
         </select>
-        <select value={meta.shareScope} onChange={(e) => setMeta({ ...meta, shareScope: e.target.value })}>
-          {SHARE_SCOPES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
-        </select>
+        <label className="mb-0">
+          Shared with
+          <select value={meta.shareScope} onChange={(e) => setMeta({ ...meta, shareScope: e.target.value })}>
+            {uploadScopes.map((s) => <option key={s} value={s}>{scopeLabel(s)}</option>)}
+          </select>
+        </label>
         <input type="file" ref={fileInput} required />
         <button type="submit" disabled={uploading}>{uploading ? "Uploading…" : "Upload"}</button>
       </form>
@@ -198,7 +236,7 @@ export default function Documents() {
                 <tr>
                   <td>{d.title}</td>
                   <td>{humanize(d.documentType)}</td>
-                  <td>{humanize(d.shareScope)}</td>
+                  <td>{scopeLabel(d.shareScope)}</td>
                   <td>v{d.currentVersion}</td>
                   <td>
                     {latest ? <>{formatBytes(latest.fileSizeBytes)} · <ScanStatusBadge status={latest.malwareScanStatus} /></> : "—"}
@@ -247,11 +285,13 @@ export default function Documents() {
                           </div>
                         )}
 
+                        {(!isCde || (d.ownerOrganizationId && myOrgIds.has(d.ownerOrganizationId))) && (
                         <form onSubmit={(e) => uploadNewVersion(e, d.id)} className="mt-12 d-flex gap-8 items-center">
                           <input type="file" ref={newVersionInput} required />
                           <button type="submit" disabled={busyAction}>Upload new version</button>
                           <span className="muted fs-13">Never overwrites — the prior version is kept and marked superseded.</span>
                         </form>
+                        )}
                       </div>
                     </td>
                   </tr>

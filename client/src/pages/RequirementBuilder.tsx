@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { api, type RequirementDefinition } from "../api/client";
+import { api, type DocumentSummary, type RequirementDefinition } from "../api/client";
+import { CLOSING_DOCUMENT_TYPES } from "./Documents";
 import { humanize } from "../utils/format";
 import { SeverityBadge } from "./shared/StatusBadge";
 
@@ -26,7 +27,9 @@ const emptyDraft = {
   cadence: "annual",
   dueDays: 45,
   sourceDocumentName: "",
+  sourceDocumentId: "",
   sectionReference: "",
+  pageReference: "",
 };
 
 export default function RequirementBuilder() {
@@ -35,10 +38,26 @@ export default function RequirementBuilder() {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState(emptyDraft);
   const [conflictNotes, setConflictNotes] = useState<Record<string, string>>({});
+  const [docs, setDocs] = useState<DocumentSummary[]>([]);
 
   function refresh() {
     if (!dealId) return;
     api.listRequirementDefinitions(dealId).then(setDefs).catch((e) => setError(String(e.message ?? e)));
+    // Closing documents first: they're what requirements are built from.
+    api
+      .listDocuments(dealId)
+      .then((ds) => setDocs([...ds].sort((a, b) => Number(!CLOSING_DOCUMENT_TYPES.includes(a.documentType)) - Number(!CLOSING_DOCUMENT_TYPES.includes(b.documentType)))))
+      .catch(() => setDocs([]));
+  }
+
+  async function linkSource(defId: string, sourceId: string, sourceDocumentId: string) {
+    if (!dealId) return;
+    try {
+      await api.linkRequirementSource(dealId, defId, sourceId, { sourceDocumentId: sourceDocumentId || null });
+      refresh();
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    }
   }
 
   useEffect(refresh, [dealId]);
@@ -53,9 +72,17 @@ export default function RequirementBuilder() {
         category: draft.category,
         cadence: draft.cadence,
         dueRule: { type: "days_after_period_end", days: draft.dueDays },
-        sources: draft.sourceDocumentName
-          ? [{ sourceDocumentName: draft.sourceDocumentName, sectionReference: draft.sectionReference || undefined }]
-          : [],
+        sources:
+          draft.sourceDocumentName || draft.sourceDocumentId
+            ? [
+                {
+                  sourceDocumentName: draft.sourceDocumentName,
+                  sourceDocumentId: draft.sourceDocumentId || undefined,
+                  sectionReference: draft.sectionReference || undefined,
+                  pageReference: draft.pageReference || undefined,
+                },
+              ]
+            : [],
       });
       setDraft(emptyDraft);
       refresh();
@@ -139,12 +166,21 @@ export default function RequirementBuilder() {
           <label>Due (days after period end)
             <input type="number" value={draft.dueDays} onChange={(e) => setDraft({ ...draft, dueDays: Number(e.target.value) })} />
           </label>
-          <label>Source document
+          <label>Uploaded source document
+            <select value={draft.sourceDocumentId} onChange={(e) => setDraft({ ...draft, sourceDocumentId: e.target.value })}>
+              <option value="">— none —</option>
+              {docs.map((d) => <option key={d.id} value={d.id}>{d.title} ({humanize(d.documentType)})</option>)}
+            </select>
+          </label>
+          <label>Source document name
             <input
-              placeholder="e.g. QLICI Loan Agreement"
+              placeholder={draft.sourceDocumentId ? "Defaults to the uploaded document's title" : "e.g. QLICI Loan Agreement"}
               value={draft.sourceDocumentName}
               onChange={(e) => setDraft({ ...draft, sourceDocumentName: e.target.value })}
             />
+          </label>
+          <label>Page
+            <input placeholder="e.g. p.42" value={draft.pageReference} onChange={(e) => setDraft({ ...draft, pageReference: e.target.value })} />
           </label>
           <label>Section reference
             <input
@@ -168,7 +204,19 @@ export default function RequirementBuilder() {
           {def.sources.length > 0 && (
             <ul>
               {def.sources.map((s) => (
-                <li key={s.id}>{s.sourceDocumentName}{s.sectionReference ? ` ${s.sectionReference}` : ""}</li>
+                <li key={s.id}>
+                  {s.sourceDocumentName}
+                  {s.sectionReference ? ` ${s.sectionReference}` : ""}
+                  {s.pageReference ? `, ${s.pageReference}` : ""}{" "}
+                  <select
+                    aria-label={`Uploaded document for ${s.sourceDocumentName}`}
+                    value={s.sourceDocument?.id ?? ""}
+                    onChange={(e) => linkSource(def.id, s.id, e.target.value)}
+                  >
+                    <option value="">{docs.length ? "Link an uploaded document…" : "No documents uploaded yet"}</option>
+                    {docs.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+                  </select>
+                </li>
               ))}
             </ul>
           )}

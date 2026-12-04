@@ -14,6 +14,26 @@ export const documentsRouter = Router({ mergeParams: true });
 // tighten or raise per document_type later if a category needs more.
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
+const SHARE_SCOPES = new Set(["impact_only", "qalicb_and_impact", "deal_shared", "selected_cdes", "cde_private"]);
+/**
+ * What a CDE may choose when it uploads. Its own organization always sees what it owns, and
+ * Impact sees every document, so "impact_only" means Impact and the uploading CDE. Scopes
+ * that rely on access grants (selected_cdes, cde_private) are Impact's to set, and
+ * qalicb_and_impact would hide the file from the CDE's fellow CDEs while showing the QALICB,
+ * which isn't a choice a CDE needs.
+ */
+const CDE_SHARE_SCOPES = new Set(["impact_only", "deal_shared"]);
+const isCdeOnly = (roles: string[]) => roles.length > 0 && roles.every((r) => r.startsWith("cde_"));
+
+/**
+ * The organization a new document belongs to: the uploader's organization that is on this
+ * deal. A user's first membership isn't necessarily that organization.
+ */
+async function uploaderOrgFor(dealId: string, orgIds: string[]) {
+  const access = await prisma.dealOrganizationAccess.findFirst({ where: { dealId, organizationId: { in: orgIds } }, select: { organizationId: true } });
+  return access?.organizationId ?? orgIds[0];
+}
+
 /**
  * Scans a buffer and returns the malware_scan_status to store. No scanner configured ->
  * stays "pending" (never silently "clean") — see the fail-closed rationale in scanner.ts.
@@ -94,7 +114,9 @@ documentsRouter.post(
     "impact_compliance_manager",
     "impact_analyst",
     "qalicb_admin",
-    "qalicb_contributor"
+    "qalicb_contributor",
+    "cde_admin",
+    "cde_reviewer"
   ),
   upload.single("file"),
   async (req, res) => {
@@ -102,6 +124,11 @@ documentsRouter.post(
 
     const { documentType, title, reportingPeriodStart, reportingPeriodEnd, shareScope, legalEntityPartyId } = req.body;
     if (!documentType || !title) return res.status(400).json({ error: "documentType and title are required" });
+    if (shareScope && !SHARE_SCOPES.has(shareScope)) return res.status(400).json({ error: "Unknown share scope" });
+    const roles = req.user!.memberships.map((m) => m.roleCode);
+    if (isCdeOnly(roles) && !CDE_SHARE_SCOPES.has(shareScope || "impact_only")) {
+      return res.status(400).json({ error: "A CDE can share an upload with Impact Marketplace only, or with everyone on the deal" });
+    }
 
     const checksum = crypto.createHash("sha256").update(req.file.buffer).digest("hex");
     const safeFileName = sanitizeFileName(req.file.originalname);
@@ -109,7 +136,7 @@ documentsRouter.post(
     await storage.put(EVIDENCE_BUCKET, key, req.file.buffer);
 
     const { status: scanStatus, detail: scanDetail } = await scanUpload(req.file.buffer);
-    const ownerOrgId = req.user!.memberships[0]?.organizationId;
+    const ownerOrgId = await uploaderOrgFor(req.params.dealId, req.user!.memberships.map((m) => m.organizationId));
 
     const doc = await prisma.document.create({
       data: {
@@ -167,7 +194,9 @@ documentsRouter.post(
     "impact_compliance_manager",
     "impact_analyst",
     "qalicb_admin",
-    "qalicb_contributor"
+    "qalicb_contributor",
+    "cde_admin",
+    "cde_reviewer"
   ),
   upload.single("file"),
   async (req, res) => {
@@ -175,6 +204,11 @@ documentsRouter.post(
 
     const doc = await prisma.document.findUnique({ where: { id: req.params.documentId } });
     if (!doc || doc.dealId !== req.params.dealId) return res.status(404).json({ error: "Document not found" });
+    // A CDE versions only its own uploads, never another party's evidence.
+    const orgIds = req.user!.memberships.map((m) => m.organizationId);
+    if (isCdeOnly(req.user!.memberships.map((m) => m.roleCode)) && !(doc.ownerOrganizationId && orgIds.includes(doc.ownerOrganizationId))) {
+      return res.status(403).json({ error: "Only the organization that uploaded this document can add a version" });
+    }
 
     const checksum = crypto.createHash("sha256").update(req.file.buffer).digest("hex");
     const nextVersion = doc.currentVersion + 1;

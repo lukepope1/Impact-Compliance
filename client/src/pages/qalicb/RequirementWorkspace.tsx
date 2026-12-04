@@ -199,7 +199,17 @@ export default function RequirementWorkspace() {
       <div className="card">
         <p><strong>Category:</strong> {humanize(def.category)} · <strong>Cadence:</strong> {humanize(def.cadence)}</p>
         {def.sources.length > 0 && (
-          <p><strong>Source basis:</strong> {def.sources.map((s) => `${s.sourceDocumentName}${s.sectionReference ? ` ${s.sectionReference}` : ""}`).join("; ")}</p>
+          <p>
+            <strong>Source basis:</strong>{" "}
+            {def.sources.map((s, i) => (
+              <span key={s.id}>
+                {i > 0 ? "; " : ""}
+                {s.sourceDocument ? <Link to={`/qalicb/deals/${dealId}/documents`}>{s.sourceDocumentName}</Link> : s.sourceDocumentName}
+                {s.sectionReference ? ` ${s.sectionReference}` : ""}
+                {s.pageReference ? `, ${s.pageReference}` : ""}
+              </span>
+            ))}
+          </p>
         )}
         {requiredTypes.length > 0 && <p><strong>Evidence required:</strong> {requiredTypes.join(", ")}</p>}
         <p><strong>Status:</strong> {isLocked ? humanize(draft!.status) : wasReturned ? "Returned — revise and resubmit" : draft ? "Draft" : "Not started"}</p>

@@ -152,6 +152,8 @@ export default function CdeDealOverview() {
         {participations?.find((p) => p.isLeadCde) ? ` · Lead CDE: ${participations.find((p) => p.isLeadCde)?.cdeOrganization.legalName}` : ""}
         {" · "}
         <span className={`badge ${dealStatusBadgeClass(deal.status)}`}>{deal.status.replace("_", " ")}</span>
+        {" · "}
+        <Link to={`/cde/deals/${dealId}/documents`}>Documents · upload closing documents</Link>
       </p>
 
       <div className="stat-grid">

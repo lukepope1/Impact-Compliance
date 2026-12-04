@@ -4,12 +4,19 @@ import { prisma } from "../lib/prisma";
 import { recordAuditEvent } from "../lib/audit";
 import { requireDealAccess, requireRoleOnDealOrg } from "../middleware/auth";
 
+const SOURCE_DOCUMENT_SELECT = { id: true, title: true, documentType: true, shareScope: true } as const;
+
+/** A source may only cite a live document on the same deal. */
+async function sourceDocumentOnDeal(dealId: string, documentId: string) {
+  return prisma.document.findFirst({ where: { id: documentId, dealId, status: { not: "deleted" } }, select: SOURCE_DOCUMENT_SELECT });
+}
+
 export const requirementDefinitionsRouter = Router({ mergeParams: true });
 
 requirementDefinitionsRouter.get("/", requireDealAccess, async (req, res) => {
   const defs = await prisma.requirementDefinition.findMany({
     where: { dealId: req.params.dealId },
-    include: { sources: true },
+    include: { sources: { include: { sourceDocument: { select: SOURCE_DOCUMENT_SELECT } } } },
     orderBy: [{ requirementCode: "asc" }, { version: "desc" }],
   });
   res.json(defs);
@@ -27,8 +34,10 @@ const createSchema = z.object({
   sources: z
     .array(
       z.object({
-        sourceDocumentName: z.string(),
+        sourceDocumentName: z.string().default(""),
+        sourceDocumentId: z.string().uuid().optional(),
         sectionReference: z.string().optional(),
+        pageReference: z.string().optional(),
         sourceExcerpt: z.string().optional(),
         sourcePriority: z.number().default(100),
       })
@@ -48,6 +57,15 @@ requirementDefinitionsRouter.post(
   async (req, res) => {
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+    // A linked document must be on this deal; its title names the source when none is typed.
+    for (const s of parsed.data.sources) {
+      if (s.sourceDocumentId) {
+        const doc = await sourceDocumentOnDeal(req.params.dealId, s.sourceDocumentId);
+        if (!doc) return res.status(422).json({ error: "A source document isn't on this deal" });
+        if (!s.sourceDocumentName.trim()) s.sourceDocumentName = doc.title;
+      }
+      if (!s.sourceDocumentName.trim()) return res.status(400).json({ error: "Each source needs a document name or an uploaded document" });
+    }
 
     const latest = await prisma.requirementDefinition.findFirst({
       where: { dealId: req.params.dealId, requirementCode: parsed.data.requirementCode },
@@ -153,5 +171,49 @@ requirementDefinitionsRouter.patch(
     });
 
     res.json(def);
+  }
+);
+
+const sourceLinkSchema = z.object({
+  sourceDocumentId: z.string().uuid().nullable(),
+  pageReference: z.string().max(100).nullable().optional(),
+});
+
+/**
+ * Links a requirement's source citation to the uploaded document it cites (or unlinks it).
+ * Allowed on published versions too: it records where the clause lives without changing what
+ * the requirement asks for, which is what makes a published version immutable.
+ */
+requirementDefinitionsRouter.patch(
+  "/:id/sources/:sourceId",
+  requireRoleOnDealOrg("impact_super_admin", "impact_compliance_manager", "impact_analyst"),
+  async (req, res) => {
+    const parsed = sourceLinkSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+    const source = await prisma.requirementSource.findUnique({ where: { id: req.params.sourceId }, include: { requirementDefinition: true } });
+    if (!source || source.requirementDefinitionId !== req.params.id || source.requirementDefinition.dealId !== req.params.dealId) {
+      return res.status(404).json({ error: "Requirement source not found" });
+    }
+    if (parsed.data.sourceDocumentId && !(await sourceDocumentOnDeal(req.params.dealId, parsed.data.sourceDocumentId))) {
+      return res.status(422).json({ error: "That document isn't on this deal" });
+    }
+    const updated = await prisma.requirementSource.update({
+      where: { id: source.id },
+      data: {
+        sourceDocumentId: parsed.data.sourceDocumentId,
+        ...(parsed.data.pageReference !== undefined ? { pageReference: parsed.data.pageReference || null } : {}),
+      },
+      include: { sourceDocument: { select: SOURCE_DOCUMENT_SELECT } },
+    });
+    const { requirementDefinition: _def, ...before } = source;
+    await recordAuditEvent(req, {
+      dealId: req.params.dealId,
+      objectType: "requirement_source",
+      objectId: source.id,
+      action: parsed.data.sourceDocumentId ? "link_source_document" : "unlink_source_document",
+      beforeData: before,
+      afterData: { sourceDocumentId: updated.sourceDocumentId, pageReference: updated.pageReference },
+    });
+    res.json(updated);
   }
 );
