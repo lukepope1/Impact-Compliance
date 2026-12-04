@@ -418,6 +418,9 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
                               {f.guidance?.mandatory && <span className="required-mark" title="Mandatory (TLR guidance)"> *</span>}
                             </label>
                             <div className="muted text-sm">{f.dataType}</div>
+                            {f.keyOutcome && data.isMultiCde && (
+                              <div className="muted text-sm" title="TLR guidance p.42">Multi-CDE key outcome: AMIS replaces it with the Lead CDE's project-wide figure</div>
+                            )}
                             {f.guidance && <FieldGuidance g={f.guidance} url={data.guidanceSource.url} />}
                           </td>
                           <td>

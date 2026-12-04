@@ -408,6 +408,8 @@ export interface TlrFieldSpec {
   observed: string[];
   /** What the CDFI Fund's TLR guidance (May 2026) says about this field, with its page. */
   guidance: TlrFieldGuidance | null;
+  /** On a linked Multi-CDE project, AMIS overwrites this field with the Lead CDE's project-wide figure. */
+  keyOutcome: boolean;
 }
 
 export interface TlrFieldGuidance {
@@ -452,6 +454,7 @@ export interface TlrDisbursementRow {
 export interface TlrWorkspace {
   year: number;
   guidanceSource: { title: string; url: string };
+  isMultiCde: boolean;
   objects: TlrObjectSpec[];
   /** The field code carrying the deal's project number, entered once and written to three columns. */
   projectNumberField: string;
@@ -515,7 +518,7 @@ export interface ComplianceDocuments {
 
 export interface TlrValidationIssue {
   level: "error" | "warning";
-  family: "field_rules" | "prior_year" | "format";
+  family: "field_rules" | "prior_year" | "format" | "multi_cde";
   dealId: string;
   dealName: string;
   field: string;

@@ -15,6 +15,7 @@ import { TLR_MAPPING_NAME, TLR_MAPPING_VERSION } from "../lib/tlrFieldCatalog";
 import { storage, EVIDENCE_BUCKET } from "../lib/storage";
 import { DONT_KNOW, GUIDANCE_SOURCE, NA, allowsDontKnow, allowsNa, formGuidance, guidanceFor } from "../lib/tlrGuidanceRules";
 import { validateTlr } from "../lib/tlrValidation";
+import { KEY_OUTCOME_FIELDS } from "../lib/tlrMultiCde";
 
 export const tlrRouter = Router({ mergeParams: true });
 
@@ -53,7 +54,7 @@ const WRITE_ROLES = [
 // The editable fields with what the May 2026 guidance says about each, computed once.
 const OBJECTS_WITH_GUIDANCE = EDITABLE_TLR_OBJECTS.map((o) => ({
   ...o,
-  fields: o.fields.map((f) => ({ ...f, guidance: formGuidance(f.fieldCode) })),
+  fields: o.fields.map((f) => ({ ...f, guidance: formGuidance(f.fieldCode), keyOutcome: KEY_OUTCOME_FIELDS.has(f.fieldCode) })),
 }));
 
 /** This deal's validation issues for a year, for the editor to show beside each field. */
@@ -70,7 +71,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
   const { end } = periodFor(year);
   const dealId = req.params.dealId;
 
-  const [qlicis, values, disbursements] = await Promise.all([
+  const [qlicis, values, disbursements, dealRow] = await Promise.all([
     prisma.qlici.findMany({
       where: { dealId },
       orderBy: { qliciCode: "asc" },
@@ -91,12 +92,14 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
       where: { qlici: { dealId } },
       orderBy: [{ disbursementDate: "asc" }, { createdAt: "asc" }],
     }),
+    prisma.deal.findUnique({ where: { id: dealId }, select: { isMultiCde: true } }),
   ]);
 
   res.json({
     year,
     objects: OBJECTS_WITH_GUIDANCE,
     guidanceSource: GUIDANCE_SOURCE,
+    isMultiCde: dealRow?.isMultiCde ?? false,
     projectNumberField: PROJECT_NUMBER_FIELD,
     qlicis,
     disbursements: disbursements.map((d) => ({

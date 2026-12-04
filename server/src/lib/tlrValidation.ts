@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import { EDITABLE_TLR_OBJECTS, PROJECT_NUMBER_FIELD } from "./tlrScope";
+import { crossFieldIssues, multiCdeIssues } from "./tlrMultiCde";
 import { checkValue, clauseMet, describeCondition, guidanceFor, simpleConditionsFor } from "./tlrGuidanceRules";
 
 /**
@@ -19,7 +20,7 @@ import { checkValue, clauseMet, describeCondition, guidanceFor, simpleConditions
  */
 
 export type ValidationLevel = "error" | "warning";
-export type ValidationFamily = "field_rules" | "prior_year" | "format";
+export type ValidationFamily = "field_rules" | "prior_year" | "format" | "multi_cde";
 
 export interface ValidationIssue {
   level: ValidationLevel;
@@ -250,6 +251,13 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
       }
     }
   }
+
+  // ---- Cross-field rules (Total Project Cost, housing, jobs) and Multi-CDE set-up ----
+  for (const dealId of dealIds) {
+    const noteIds = qlicis.filter((x) => x.dealId === dealId).map((x) => x.id);
+    issues.push(...crossFieldIssues(dealId, current.get(dealId) ?? new Map(), prior.get(dealId) ?? new Map(), noteIds));
+  }
+  issues.push(...(await multiCdeIssues(dealIds, current)));
 
   // ---- Loan Source and Disbursement rules (TLR guidance May 2026, pp.132–133) ----
   for (const d of draws) {

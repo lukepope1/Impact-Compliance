@@ -326,6 +326,44 @@ Fields are matched to the catalog by AMIS object and column letter. All 194 matc
 
 `GET /api/deals/:dealId/tlr/issues/:year` returns a deal's issues. The workspace response carries `guidance` on each field and `guidanceSource`.
 
+## Multi-CDE checks
+
+A Multi-CDE Project is one project financed by several Allocatees. One Lead CDE creates the Multi-CDE Project record in AMIS, and AMIS assigns its number. Each participant then:
+- links its TLR Project to that number;
+- links its TLR Address to a Multi-CDE Address.
+
+Once a TLR Project is linked, AMIS **replaces the TLR's key outcome fields** with the Lead's figures for the whole project. Those fields are Total Project Cost (and its public and private parts), jobs, square footage, housing units, community facility capacity, NAICS and Business Description – Primary. See TLR guidance pp.35–43 and the Multi-CDE Reporting Guidance (September 2024).
+
+The platform can't see the AMIS record, so `server/src/lib/tlrMultiCde.ts` checks the set-up it does hold. These results appear under the **Multi-CDE** validation family.
+
+| Check | Level |
+|---|---|
+| More than one CDE participates, but the deal isn't marked Multi-CDE. | warning |
+| The deal is marked Multi-CDE, but it has one CDE or none. | warning |
+| No Lead CDE is chosen (p.35). | warning |
+| No Multi-CDE Project Number (pp.36–41). | error once the TLR is started; warning before that |
+| No Multi-CDE Address linked (pp.42–43). | warning |
+| The TLR is started on a Multi-CDE deal: a reminder that AMIS will overwrite the key outcomes, so enter totals for the whole project that match the Lead's record (p.42). | warning |
+
+On Multi-CDE deals, the entry form marks each key outcome field.
+
+### Cross-field rules (every deal)
+
+These rules are in the same file and are stated for both TLR Projects and Multi-CDE Projects:
+- **Total Project Cost (p.76).** It must be at least each of the following:
+  - Public Sources;
+  - Private Investment;
+  - Other CDEs plus the notes' Original Loan/Investment Amounts;
+  - the sum of all four.
+- **Housing units (p.99).** Housing Units must be at least Affordable Housing Units, for Sale and for Rental.
+- **Jobs (pp.90–93).** Enter either all three Projected Jobs fields or all three Actual Jobs fields. This is a warning.
+- **Projected jobs (pp.90–91).** They can't change after the first year they're reported. This is a prior-year error.
+
+**Not checked:**
+- the 36-month deadline for Actual Jobs, since it depends on dates;
+- the Key Outcomes Complete checkbox, which lives only in AMIS;
+- the Collaborative Approach, which AMIS no longer supports.
+
 ## Known gaps
 
 - No automated tests. Highest-value first tests: export headers equal the catalog; derived

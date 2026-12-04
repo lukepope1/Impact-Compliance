@@ -14,6 +14,7 @@ const FAMILY_LABEL: Record<TlrValidationIssue["family"], string> = {
   field_rules: "Field rules",
   prior_year: "Prior-year checks",
   format: "Format",
+  multi_cde: "Multi-CDE",
 };
 
 export default function ComplianceAmis({ portal }: { portal: CompliancePortal }) {
