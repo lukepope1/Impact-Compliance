@@ -461,7 +461,9 @@ export interface TlrWorkspace {
   qlicis: { id: string; qliciCode: string; qliciType: string; status: string }[];
   disbursements: TlrDisbursementRow[];
   /** isDemo: invented demo data from a seeder, shown with a Demo tag until someone saves a real answer. */
-  values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null; isDemo: boolean; fromCbr: boolean }[];
+  values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null; isDemo: boolean; fromCbr: boolean; fromQalicb: boolean }[];
+  /** The QALICB's answers to its TLR questions for this year. */
+  qalicbAnswers: { id: string; fieldCode: string; value: string | number | boolean; answeredBy: string | null; answeredAt: string }[];
   /** Figures from the QALICB's CBR for the same year that fill TLR project fields. Null: no CBR that year. */
   cbrPrefill: {
     cbrPeriodId: string;
@@ -794,6 +796,8 @@ export interface QeiCloseoutFull extends QeiCloseoutSummary {
     tlrYear: number | null;
     /** Loan Status or Purpose is seeded demo data. */
     tlrDemo: boolean;
+    /** The QALICB's answer to the status question, from its questions page. */
+    qalicbAnswer: { qalicbStatus: string; qalicbStatusComments: string | null; answeredBy: string | null; answeredAt: string } | null;
     answers: CloseoutTransactionAnswers;
     questions: CloseoutQuestion[];
     problems: CloseoutProblem[];
@@ -805,6 +809,27 @@ export interface QeiCloseoutDetail {
   limits: { businessDescriptionExpanded: number; refinanceSourceOther: number };
   closeout: QeiCloseoutFull;
   canEdit: boolean;
+}
+
+export type QalicbFactValue = string | number | boolean;
+export interface QalicbQuestionItem {
+  fieldCode: string;
+  label: string;
+  kind: "currency" | "integer" | "decimal" | "date" | "boolean" | "choice" | "text";
+  help: string[];
+  page: number | null;
+  extraChoices?: string[];
+  options?: Record<string, string>;
+  value: QalicbFactValue | null;
+  answeredBy: string | null;
+  answeredAt: string | null;
+  lastYear: QalicbFactValue | null;
+}
+export interface QalicbQuestionsPage {
+  year: number;
+  tlrSource: { title: string };
+  sections: { section: string; questions: QalicbQuestionItem[] }[];
+  closeouts: { qeiId: string; label: string; periodEnd: string; certified: boolean; questions: QalicbQuestionItem[] }[];
 }
 
 export type ComplianceQuestionsStatus = "no_commitments" | "not_started" | "in_progress" | "complete";
@@ -1307,11 +1332,14 @@ export const api = {
   recordQliciPayment: (data: { qliciId: string; paymentDate: string; principal: number; interest: number; note?: string | null }) =>
     request<{ id: string }>("/allocations/qlici-payments", { method: "POST", body: JSON.stringify(data) }),
 
+  getQalicbQuestions: (dealId: string, year: number) => request<QalicbQuestionsPage>(`/deals/${dealId}/qalicb-questions?year=${year}`),
+  saveQalicbAnswers: (dealId: string, year: number, answers: { fieldCode: string; scope: string; value: QalicbFactValue | null }[]) =>
+    request<{ ok: true; missingComments: number }>(`/deals/${dealId}/qalicb-questions`, { method: "PUT", body: JSON.stringify({ year, answers }) }),
   getTlrWorkspace: (dealId: string, year: number) => request<TlrWorkspace>(`/deals/${dealId}/tlr?year=${year}`),
   saveTlrValues: (
     dealId: string,
     year: number,
-    values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null; fromCbr?: boolean }[]
+    values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null; fromCbr?: boolean; fromQalicb?: boolean }[]
   ) => request<{ ok: true; written: number }>(`/deals/${dealId}/tlr/values`, {
     method: "PUT",
     body: JSON.stringify({ year, values }),

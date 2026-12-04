@@ -252,6 +252,32 @@ function CloseoutForm({ detail, onChange, onError }: { detail: QeiCloseoutDetail
                 <QuestionInput key={q.key} q={q} value={t.answers[q.key]} disabled={locked || busy} onSave={(v) => run(() => api.saveQeiCloseoutTransaction(c.qeiId, t.qliciId, { [q.key]: v } as Partial<CloseoutTransactionAnswers>))} />
               ))}
             </div>
+            {t.qalicbAnswer && t.questions.some((q) => q.key === "qalicbStatus") && (t.answers.qalicbStatus !== t.qalicbAnswer.qalicbStatus || (t.qalicbAnswer.qalicbStatusComments ?? null) !== (t.answers.qalicbStatusComments ?? null)) && (
+              <div className="alert alert-info mt-8">
+                The business answered: <strong>{t.questions.find((q) => q.key === "qalicbStatus")?.options?.[t.qalicbAnswer.qalicbStatus] ?? t.qalicbAnswer.qalicbStatus}</strong>
+                {t.qalicbAnswer.qalicbStatusComments ? ` (${t.qalicbAnswer.qalicbStatusComments})` : ""}
+                {t.qalicbAnswer.answeredBy ? ` · ${t.qalicbAnswer.answeredBy}` : ""}.{" "}
+                {!(t.qalicbAnswer.qalicbStatus in (t.questions.find((q) => q.key === "qalicbStatus")?.options ?? {})) ? (
+                  <span className="muted">That status doesn&apos;t apply to this note&apos;s Purpose ({t.purpose ?? "unknown"}), so enter this note&apos;s status yourself.</span>
+                ) : !locked && (
+                  <button
+                    type="button"
+                    className="btn-link"
+                    disabled={busy}
+                    onClick={() =>
+                      run(() =>
+                        api.saveQeiCloseoutTransaction(c.qeiId, t.qliciId, {
+                          qalicbStatus: t.qalicbAnswer!.qalicbStatus,
+                          ...(t.qalicbAnswer!.qalicbStatusComments ? { qalicbStatusComments: t.qalicbAnswer!.qalicbStatusComments } : {}),
+                        })
+                      )
+                    }
+                  >
+                    Use this answer
+                  </button>
+                )}
+              </div>
+            )}
             <Problems items={t.problems} />
           </div>
         ))}

@@ -64,6 +64,8 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
   // Saved from the CBR (server-confirmed), and applied from it in this session but not yet saved.
   const [cbrKeys, setCbrKeys] = useState<Set<string>>(new Set());
   const [cbrApplied, setCbrApplied] = useState<Set<string>>(new Set());
+  const [qalicbKeys, setQalicbKeys] = useState<Set<string>>(new Set());
+  const [qalicbApplied, setQalicbApplied] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -82,6 +84,8 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
         setDemoKeys(new Set(w.values.filter((v) => v.isDemo).map((v) => keyOf(v.fieldCode, v.qliciId))));
         setCbrKeys(new Set(w.values.filter((v) => v.fromCbr).map((v) => keyOf(v.fieldCode, v.qliciId))));
         setCbrApplied(new Set());
+        setQalicbKeys(new Set(w.values.filter((v) => v.fromQalicb).map((v) => keyOf(v.fieldCode, v.qliciId))));
+        setQalicbApplied(new Set());
         setActiveQlici((q) => q ?? w.qlicis[0]?.id ?? null);
       })
       .catch((e) => setError(String(e.message ?? e)));
@@ -176,6 +180,8 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
    * silently left behind by a save pressed on the Address tab. Blank is sent as null so
    * clearing a field removes it from the filing rather than leaving the old value there.
    */
+  const qalicbByField = new Map((data?.qalicbAnswers ?? []).map((x) => [x.fieldCode, x]));
+  const qalicbFillable = (data?.qalicbAnswers ?? []).filter((x) => !(draft[keyOf(x.fieldCode, null)] ?? "").trim());
   const cbrByField = new Map((data?.cbrPrefill?.suggestions ?? []).map((x) => [x.fieldCode, x]));
   const cbrFillable = (data?.cbrPrefill?.suggestions ?? []).filter((x) => x.fillable && x.value !== null && !(draft[keyOf(x.fieldCode, null)] ?? "").trim());
 
@@ -195,6 +201,7 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
           qliciId: scope === "deal" ? null : scope,
           value: raw === "" ? null : isBoolean && raw !== "NA" && raw !== "Don't Know" ? raw === "true" : raw,
           fromCbr: cbrApplied.has(k) && !!suggested && suggested.value !== null && raw !== "" && Number(raw) === suggested.value,
+          fromQalicb: qalicbApplied.has(k) && qalicbByField.has(fieldCode) && raw === draftOf(qalicbByField.get(fieldCode)!.value),
         };
       });
       await api.saveTlrValues(dealId, year, payload);
@@ -208,6 +215,16 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
         return next;
       });
       setCbrApplied(new Set());
+      setQalicbKeys((prev) => {
+        const next = new Set(prev);
+        for (const p of payload) {
+          const key = keyOf(p.fieldCode, p.qliciId);
+          if (p.fromQalicb) next.add(key);
+          else next.delete(key);
+        }
+        return next;
+      });
+      setQalicbApplied(new Set());
       setBaseline((prev) => ({ ...prev, ...Object.fromEntries(dirtyKeys.map((k) => [k, draft[k] ?? ""])) }));
       setSaved(`Saved ${payload.length} ${payload.length === 1 ? "change" : "changes"} for ${year}.`);
       return true;
@@ -336,6 +353,23 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
         <p className="state-cell">Loading…</p>
       ) : (
         <>
+          {qalicbFillable.length > 0 && (
+            <div className="alert alert-info">
+              The QALICB answered {qalicbFillable.length} {qalicbFillable.length === 1 ? "question" : "questions"} for blank {year} project fields on its questions page.{" "}
+              <button
+                type="button"
+                className="btn-secondary ml-8"
+                onClick={() => {
+                  setDraft((d) => ({ ...d, ...Object.fromEntries(qalicbFillable.map((x) => [keyOf(x.fieldCode, null), draftOf(x.value)])) }));
+                  setQalicbApplied((prev) => new Set([...prev, ...qalicbFillable.map((x) => keyOf(x.fieldCode, null))]));
+                }}
+              >
+                Fill from QALICB answers
+              </button>
+              <div className="text-sm mt-8">Nothing is saved until you review the values and press Save.</div>
+            </div>
+          )}
+
           {cbrFillable.length > 0 && (
             <div className="alert alert-info">
               The QALICB's {data.cbrPrefill!.calendarYear} Community Benefits Report ({data.cbrPrefill!.status.replace("_", " ")}) has figures for{" "}
@@ -457,6 +491,9 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
                               {f.amisFieldName}
                               {f.guidance?.mandatory && <span className="required-mark" title="Mandatory (TLR guidance)"> *</span>}
                             </label>
+                            {qalicbKeys.has(k) && draft[k] === baseline[k] && (
+                              <span className="badge badge-info ml-8" title="Saved from the QALICB's answer on its questions page.">From QALICB</span>
+                            )}
                             {cbrKeys.has(k) && draft[k] === baseline[k] && (
                               <span className="badge badge-info ml-8" title="Saved from the QALICB's Community Benefits Report figure.">From CBR</span>
                             )}
@@ -506,6 +543,16 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
                                 value={value}
                                 disabled={disabled}
                                 onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+                              />
+                            )}
+                            {object.scope === "deal" && qalicbByField.has(f.fieldCode) && (
+                              <QalicbHint
+                                a={qalicbByField.get(f.fieldCode)!}
+                                current={value}
+                                onUse={(v) => {
+                                  setDraft({ ...draft, [k]: v });
+                                  setQalicbApplied((prev) => new Set(prev).add(k));
+                                }}
                               />
                             )}
                             {object.scope === "deal" && cbrByField.has(f.fieldCode) && (
@@ -863,6 +910,24 @@ function CbrHint({ s, current, onUse }: { s: NonNullable<TlrWorkspace["cbrPrefil
       <span className="muted" title={s.basis}>{current.trim() ? "The CBR says" : "From the CBR:"} {s.value.toLocaleString("en-US")}</span>{" "}
       <button type="button" className="btn-link" onClick={() => onUse(String(s.value))}>Use</button>
       {s.note && <div className="muted">{s.note}</div>}
+    </div>
+  );
+}
+
+/** An answer as the editor holds it: Yes/No as "true"/"false", everything else as text. */
+function draftOf(v: string | number | boolean) {
+  return String(v);
+}
+
+/** The QALICB's answer for a TLR field: offered when blank, flagged when it differs. */
+function QalicbHint({ a, current, onUse }: { a: TlrWorkspace["qalicbAnswers"][number]; current: string; onUse: (v: string) => void }) {
+  const v = draftOf(a.value);
+  if (current.trim() === v) return null;
+  const shown = a.value === true ? "Yes" : a.value === false ? "No" : typeof a.value === "number" ? a.value.toLocaleString("en-US") : a.value;
+  return (
+    <div className="text-sm mt-4">
+      <span className="muted" title={a.answeredBy ? `Answered by ${a.answeredBy}` : undefined}>{current.trim() ? "The QALICB answered" : "QALICB's answer:"} {shown}</span>{" "}
+      <button type="button" className="btn-link" onClick={() => onUse(v)}>Use</button>
     </div>
   );
 }

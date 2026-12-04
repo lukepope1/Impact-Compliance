@@ -469,6 +469,7 @@ model User {
   assignedIssues         Issue[]
   issueNotes             IssueNote[]
   resolvedStructuredValues StructuredValue[]       @relation("StructuredValueEnteredBy")
+  qalicbFacts              QalicbFact[]
   approvedStructuredValues StructuredValue[]       @relation("StructuredValueApprovedBy")
   createdSnapshots        SharedOutcomeSnapshot[]
   decidedSnapshotApprovals CdeSnapshotApproval[]
@@ -532,6 +533,7 @@ model Deal {
   sharedOutcomeSnapshots SharedOutcomeSnapshot[]
   structuredValues       StructuredValue[]
   exportBatches          ExportBatch[]
+  qalicbFacts            QalicbFact[]
   notifications          Notification[]
   auditEvents            AuditEvent[]
   qeiCloseoutProjects    QeiCloseoutProject[]
@@ -1898,4 +1900,26 @@ model QeiCloseoutTransaction {
 
   @@unique([closeoutId, qliciId])
   @@map("qei_closeout_transactions")
+}
+
+// A fact the QALICB gave for the CDE's TLR or QEI Closeout Report, from the QALICB's own
+// questions page. Never part of the filing itself: the CDE sees it as a suggestion in the
+// TLR editor or the closeout report and saves it there after review.
+model QalicbFact {
+  id           String   @id @default(uuid())
+  dealId       String   @map("deal_id")
+  deal         Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  // The TLR year the answer is for.
+  year         Int
+  // A TLR field code (tlr_project.…) or a closeout question (closeout.qalicb_status, …).
+  fieldCode    String   @map("field_code")
+  // "" for TLR facts; the QEI id for closeout facts, which are asked per QEI.
+  scope        String   @default("")
+  value        Json
+  answeredById String?  @map("answered_by")
+  answeredBy   User?    @relation(fields: [answeredById], references: [id])
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([dealId, year, fieldCode, scope])
+  @@map("qalicb_facts")
 }

@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import { CLOSEOUT_COMMENTS, CLOSEOUT_STATUS } from "../lib/qalicbQuestions";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { recordAuditEvent } from "../lib/audit";
@@ -91,6 +92,24 @@ async function buildCloseout(q: LoadedQei, now = new Date()) {
     const description = p?.businessDescriptionExpanded ?? null;
     return { dealId: d.id, dealCode: d.dealCode, projectName: d.projectName, businessDescriptionExpanded: description, problems: projectProblems(description) };
   });
+  // The QALICB's own answer to the status question, from its questions page (latest year).
+  const facts = await prisma.qalicbFact.findMany({
+    where: { scope: q.id, fieldCode: { in: [CLOSEOUT_STATUS, CLOSEOUT_COMMENTS] } },
+    orderBy: { year: "desc" },
+    include: { answeredBy: { select: { firstName: true, lastName: true, email: true } } },
+  });
+  const qalicbAnswerFor = (dealId: string) => {
+    const status = facts.find((f) => f.dealId === dealId && f.fieldCode === CLOSEOUT_STATUS);
+    if (!status) return null;
+    const comments = facts.find((f) => f.dealId === dealId && f.fieldCode === CLOSEOUT_COMMENTS && f.year === status.year);
+    const by = status.answeredBy;
+    return {
+      qalicbStatus: String(status.value),
+      qalicbStatusComments: comments ? String(comments.value) : null,
+      answeredBy: by ? [by.firstName, by.lastName].filter(Boolean).join(" ") || by.email : null,
+      answeredAt: status.updatedAt,
+    };
+  };
   const transactions = notes.map((n) => {
     const t = c?.transactions.find((x) => x.qliciId === n.id);
     const answers: TransactionAnswers = {
@@ -116,6 +135,7 @@ async function buildCloseout(q: LoadedQei, now = new Date()) {
       purpose: s.purpose,
       tlrDemo: s.tlrDemo,
       tlrYear: s.tlrYear,
+      qalicbAnswer: qalicbAnswerFor(n.deal.id),
       answers,
       questions: questionsFor(s.loanStatus, s.purpose, answers),
       problems: transactionProblems(s.loanStatus, s.purpose, answers, qeiAmount),

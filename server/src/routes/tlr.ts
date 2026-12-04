@@ -17,6 +17,28 @@ import { DONT_KNOW, GUIDANCE_SOURCE, NA, allowsDontKnow, allowsNa, formGuidance,
 import { validateTlr } from "../lib/tlrValidation";
 import { KEY_OUTCOME_FIELDS } from "../lib/tlrMultiCde";
 import { cbrPrefill } from "../lib/tlrCbrPrefill";
+import { QALICB_TLR_FIELD_SET } from "../lib/qalicbQuestions";
+
+/** The QALICB's answers to its TLR questions for a year, keyed by field code. */
+async function qalicbAnswers(dealId: string, year: number) {
+  const facts = await prisma.qalicbFact.findMany({
+    where: { dealId, year, scope: "", fieldCode: { in: [...QALICB_TLR_FIELD_SET] } },
+    include: { answeredBy: { select: { firstName: true, lastName: true, email: true } } },
+  });
+  return facts.map((f) => ({
+    id: f.id,
+    fieldCode: f.fieldCode,
+    value: f.value as string | number | boolean,
+    answeredBy: f.answeredBy ? [f.answeredBy.firstName, f.answeredBy.lastName].filter(Boolean).join(" ") || f.answeredBy.email : null,
+    answeredAt: f.updatedAt,
+  }));
+}
+
+/** Whether a typed TLR value is the QALICB's answer. */
+function sameAsAnswer(typed: unknown, answer: unknown) {
+  if (typed instanceof Date) return typeof answer === "string" && typed.toISOString().slice(0, 10) === answer;
+  return typed === answer;
+}
 
 export const tlrRouter = Router({ mergeParams: true });
 
@@ -97,7 +119,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
     }),
     prisma.deal.findUnique({ where: { id: dealId }, select: { isMultiCde: true } }),
   ]);
-  const cbr = await cbrPrefill(dealId, year);
+  const [cbr, qalicb] = await Promise.all([cbrPrefill(dealId, year), qalicbAnswers(dealId, year)]);
 
   res.json({
     year,
@@ -107,6 +129,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
     projectNumberField: PROJECT_NUMBER_FIELD,
     qlicis,
     cbrPrefill: cbr,
+    qalicbAnswers: qalicb,
     disbursements: disbursements.map((d) => ({
       ...d,
       sourceAmount: d.sourceAmount === null ? null : Number(d.sourceAmount),
@@ -121,6 +144,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
         v.valueText,
       isDemo: v.isDemo,
       fromCbr: (v.valueJson as { source?: string } | null)?.source === "cbr",
+      fromQalicb: (v.valueJson as { source?: string } | null)?.source === "qalicb",
     })),
   });
 });
@@ -138,6 +162,8 @@ const putValuesSchema = z.object({
       value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
       // Applied from the QALICB's CBR suggestion. Kept only if it still equals the CBR figure.
       fromCbr: z.boolean().optional(),
+      // Applied from the QALICB's answer. Kept only if it still equals that answer.
+      fromQalicb: z.boolean().optional(),
     })
   ),
 });
@@ -166,6 +192,8 @@ tlrRouter.put("/values", requireRoleOnDealOrg(...WRITE_ROLES), async (req, res) 
   });
   const definitionByCode = new Map(definitions.map((d) => [d.fieldCode, d.id]));
   const cbr = values.some((v) => v.fromCbr) ? await cbrPrefill(dealId, year) : null;
+  const answers = values.some((v) => v.fromQalicb) ? await qalicbAnswers(dealId, year) : [];
+  const answerByField = new Map(answers.map((a) => [a.fieldCode, a]));
   const cbrValue = new Map((cbr?.suggestions ?? []).filter((s) => s.fillable && s.value !== null).map((s) => [s.fieldCode, s.value as number]));
 
   const prepared: { fieldDefinitionId: string; qliciId: string | null; data: Record<string, unknown> | null }[] = [];
@@ -209,10 +237,15 @@ tlrRouter.put("/values", requireRoleOnDealOrg(...WRITE_ROLES), async (req, res) 
       typed = String(v.value);
     }
     const fromCbr = v.fromCbr && v.qliciId === null && typeof typed === "number" && cbrValue.get(v.fieldCode) === typed;
+    const fromQalicb = !fromCbr && v.fromQalicb && v.qliciId === null && answerByField.has(v.fieldCode) && sameAsAnswer(typed, answerByField.get(v.fieldCode)!.value);
     prepared.push({
       fieldDefinitionId: definitionId,
       qliciId: v.qliciId,
-      data: fromCbr ? { [column]: typed, entryMethod: "import", valueJson: { source: "cbr", cbrPeriodId: cbr!.cbrPeriodId } } : { [column]: typed },
+      data: fromCbr
+        ? { [column]: typed, entryMethod: "import", valueJson: { source: "cbr", cbrPeriodId: cbr!.cbrPeriodId } }
+        : fromQalicb
+          ? { [column]: typed, entryMethod: "import", valueJson: { source: "qalicb", qalicbFactId: answerByField.get(v.fieldCode)!.id } }
+          : { [column]: typed },
     });
   }
 

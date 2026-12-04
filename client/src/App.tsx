@@ -40,6 +40,7 @@ import ComplianceAmis from "./pages/compliance/ComplianceAmis";
 import IlrEditor from "./pages/compliance/IlrEditor";
 import ComplianceQuestions from "./pages/compliance/ComplianceQuestions";
 import QeiCloseouts from "./pages/compliance/QeiCloseouts";
+import QalicbQuestions from "./pages/qalicb/QalicbQuestions";
 import ComplianceCalendar from "./pages/compliance/ComplianceCalendar";
 import ComplianceDocuments from "./pages/compliance/ComplianceDocuments";
 import NotFound from "./pages/shared/NotFound";
@@ -104,6 +105,7 @@ export default function App() {
           <Route index element={<QalicbDashboard />} />
           <Route path="tasks" element={<QalicbComplianceTasks />} />
           <Route path="benefits" element={<QalicbCommunityBenefitsOverview />} />
+          <Route path="questions" element={<QalicbQuestions />} />
           <Route path="cbr" element={<QalicbCbrRedirect />} />
           <Route path="documents" element={<DocumentsAll portal="qalicb" />} />
           <Route path="messages" element={<MessagesAll portal="qalicb" />} />
