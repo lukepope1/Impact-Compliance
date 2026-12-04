@@ -1135,6 +1135,12 @@ export const api = {
   getPasswordReset: (token: string) => request<ResetInfo>(`/auth/reset/${encodeURIComponent(token)}`),
   resetPassword: (token: string, password: string) =>
     request<{ email: string }>(`/auth/reset-password`, { method: "POST", body: JSON.stringify({ token, password }) }),
+  disableMember: (organizationId: string, userId: string) =>
+    request<{ userStatus: string }>(`/organizations/${organizationId}/members/${userId}/disable`, { method: "POST" }),
+  enableMember: (organizationId: string, userId: string) =>
+    request<{ userStatus: string }>(`/organizations/${organizationId}/members/${userId}/enable`, { method: "POST" }),
+  removeMember: (organizationId: string, userId: string) =>
+    request<{ removed: boolean; otherOrganizations: number }>(`/organizations/${organizationId}/members/${userId}`, { method: "DELETE" }),
   sendPasswordReset: (organizationId: string, userId: string) =>
     request<PasswordResetResult>(`/organizations/${organizationId}/members/${userId}/password-reset`, { method: "POST" }),
   getInvite: (token: string) => request<InviteInfo>(`/auth/invite/${encodeURIComponent(token)}`),

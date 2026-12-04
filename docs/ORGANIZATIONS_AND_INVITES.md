@@ -48,6 +48,14 @@ The Impact sidebar has an **Admin** tab, shown only to super admins and complian
 - **Organizations & people** (`/impact/admin/organizations`): CDEs and QALICBs and their people. Old `/impact/organizations` links redirect here.
 - **Impact team** (`/impact/admin/team`): Impact Marketplace’s own staff. Invite colleagues as analyst, compliance manager or super admin. Only a super admin can make someone a super admin.
 
+## Disabling and removing people
+
+Each person on an organization’s list has **Disable** (or **Re-enable**) and **Remove**. Both ask for confirmation and are written to the audit log. Both take effect at once: the person’s open sessions stop working.
+
+- **Disable** locks the whole account, in every organization. They can’t sign in and their open links are cancelled. **Re-enable** restores it (someone who never set a password goes back to invited).
+- **Remove** takes the person out of this organization only. The membership is kept as inactive for history, and the person drops off the list. With no organization left they can’t sign in. Inviting them again restores the membership; their password is unchanged.
+- Guards: you can’t disable or remove yourself; only a super admin can disable or remove a super admin; the last active super admin can’t be disabled or removed. A disabled account must be re-enabled before it can be invited again.
+
 ## Password reset
 
 - **Self-service:** "Forgot password?" on the sign-in page asks for an email. The reply is the same whether or not the email has an account, so it cannot be used to find out who is on the platform. The link goes only to that inbox.
@@ -59,5 +67,4 @@ The Impact sidebar has an **Admin** tab, shown only to super admins and complian
 ## Not yet built
 
 - CDE admins inviting their own colleagues
-- disabling a person or removing them from an organization
 - a real identity provider in place of the local password login

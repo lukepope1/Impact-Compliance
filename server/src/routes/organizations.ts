@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
@@ -129,7 +129,7 @@ organizationsRouter.get("/:organizationId/members", requireRole(...ADMIN_ROLES, 
   const org = await prisma.organization.findUnique({ where: { id: req.params.organizationId } });
   if (!org) return res.status(404).json({ error: "Organization not found" });
   const memberships = await prisma.organizationMembership.findMany({
-    where: { organizationId: org.id },
+    where: { organizationId: org.id, status: "active" },
     include: {
       user: {
         select: {
@@ -193,6 +193,8 @@ organizationsRouter.post("/:organizationId/invites", requireRole(...ADMIN_ROLES)
 
   const existing = await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, include: { memberships: true } });
   if (existing) {
+    if (existing.status === "disabled") return res.status(409).json({ error: `${existing.email}'s account is disabled. Re-enable it first.` });
+    existing.memberships = existing.memberships.filter((m) => m.status === "active");
     if (existing.memberships.some((m) => m.organizationId === org.id && m.roleCode === roleCode)) {
       return res.status(409).json({ error: `${existing.email} already has that role at ${org.legalName}` });
     }
@@ -202,7 +204,11 @@ organizationsRouter.post("/:organizationId/invites", requireRole(...ADMIN_ROLES)
     if (existing.memberships.some((m) => !m.roleCode.startsWith(prefix + "_"))) {
       return res.status(409).json({ error: `${existing.email} already has an account in another portal. Use a different email.` });
     }
-    const membership = await prisma.organizationMembership.create({ data: { organizationId: org.id, userId: existing.id, roleCode: roleCode as never } });
+    const membership = await prisma.organizationMembership.upsert({
+      where: { organizationId_userId_roleCode: { organizationId: org.id, userId: existing.id, roleCode: roleCode as never } },
+      create: { organizationId: org.id, userId: existing.id, roleCode: roleCode as never },
+      update: { status: "active" },
+    });
     await recordAuditEvent(req, { objectType: "organization_membership", objectId: membership.id, action: "add_existing_user", afterData: { organizationId: org.id, userId: existing.id, roleCode } });
     // An invited user who never finished gets a fresh link; an active user signs in as usual.
     const invite = existing.status === "invited" ? await issueInvite(req, existing, org.legalName) : null;
@@ -248,7 +254,7 @@ organizationsRouter.post("/:organizationId/invites/:userId/resend", requireRole(
  */
 organizationsRouter.post("/:organizationId/members/:userId/password-reset", requireRole(...ADMIN_ROLES), async (req, res) => {
   const membership = await prisma.organizationMembership.findFirst({
-    where: { organizationId: req.params.organizationId, userId: req.params.userId },
+    where: { organizationId: req.params.organizationId, userId: req.params.userId, status: "active" },
     include: { user: true },
   });
   if (!membership) return res.status(404).json({ error: "That person isn't in this organization" });
@@ -257,4 +263,86 @@ organizationsRouter.post("/:organizationId/members/:userId/password-reset", requ
   const r = await issuePasswordReset(req, membership.user, "admin");
   await recordAuditEvent(req, { objectType: "user", objectId: membership.user.id, action: "password_reset_sent", afterData: { requestedBy: "admin", expiresAt: r.expiresAt, emailStatus: r.emailStatus } });
   res.json(r);
+});
+
+/**
+ * Loads a current member for a disable/enable/remove action and applies the guards: nobody
+ * acts on their own account, only a super admin acts on a super admin, and the platform
+ * always keeps at least one active super admin.
+ */
+async function memberForAction(req: Request, res: Response, opts: { dropsSuperAdmin: boolean }) {
+  const { organizationId, userId } = req.params;
+  const memberships = await prisma.organizationMembership.findMany({ where: { organizationId, userId, status: "active" }, include: { user: true, organization: true } });
+  if (memberships.length === 0) {
+    res.status(404).json({ error: "That person isn't in this organization" });
+    return null;
+  }
+  const user = memberships[0].user;
+  if (userId === req.user?.id) {
+    res.status(409).json({ error: "You can't do this to your own account" });
+    return null;
+  }
+  const targetIsSuperAdmin = await prisma.organizationMembership.count({ where: { userId, status: "active", roleCode: "impact_super_admin" } });
+  if (targetIsSuperAdmin && !req.user?.memberships.some((m) => m.roleCode === "impact_super_admin")) {
+    res.status(403).json({ error: "Only a super admin can change a super admin's access" });
+    return null;
+  }
+  if (targetIsSuperAdmin && opts.dropsSuperAdmin) {
+    const others = await prisma.organizationMembership.count({
+      where: { roleCode: "impact_super_admin", status: "active", userId: { not: userId }, user: { status: "active" } },
+    });
+    if (others === 0) {
+      res.status(409).json({ error: "This is the last active super admin. Make someone else a super admin first." });
+      return null;
+    }
+  }
+  return { user, memberships, organization: memberships[0].organization };
+}
+
+/** Disables the account: it can't sign in, existing sessions stop working, and open links are cancelled. Applies across every organization the person belongs to. */
+organizationsRouter.post("/:organizationId/members/:userId/disable", requireRole(...ADMIN_ROLES), async (req, res) => {
+  const m = await memberForAction(req, res, { dropsSuperAdmin: true });
+  if (!m) return;
+  if (m.user.status === "disabled") return res.status(409).json({ error: "This account is already disabled" });
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: m.user.id }, data: { status: "disabled" } }),
+    prisma.userInvite.updateMany({ where: { userId: m.user.id, usedAt: null, revokedAt: null }, data: { revokedAt: now } }),
+  ]);
+  await recordAuditEvent(req, { objectType: "user", objectId: m.user.id, action: "disable", beforeData: { status: m.user.status }, afterData: { status: "disabled" } });
+  res.json({ userStatus: "disabled" });
+});
+
+/** Re-enables a disabled account. Someone who never set a password goes back to invited and needs a fresh invite. */
+organizationsRouter.post("/:organizationId/members/:userId/enable", requireRole(...ADMIN_ROLES), async (req, res) => {
+  const m = await memberForAction(req, res, { dropsSuperAdmin: false });
+  if (!m) return;
+  if (m.user.status !== "disabled") return res.status(409).json({ error: "This account isn't disabled" });
+  const status = m.user.passwordHash ? "active" : "invited";
+  await prisma.user.update({ where: { id: m.user.id }, data: { status } });
+  await recordAuditEvent(req, { objectType: "user", objectId: m.user.id, action: "enable", beforeData: { status: "disabled" }, afterData: { status } });
+  res.json({ userStatus: status });
+});
+
+/**
+ * Removes the person from this organization (their memberships here become inactive, kept
+ * for history). Their account and other organizations are untouched; with no organization
+ * left they can no longer sign in. Inviting them again restores the membership.
+ */
+organizationsRouter.delete("/:organizationId/members/:userId", requireRole(...ADMIN_ROLES), async (req, res) => {
+  const m = await memberForAction(req, res, { dropsSuperAdmin: true });
+  if (!m) return;
+  await prisma.organizationMembership.updateMany({ where: { organizationId: m.organization.id, userId: m.user.id, status: "active" }, data: { status: "inactive" } });
+  const remaining = await prisma.organizationMembership.count({ where: { userId: m.user.id, status: "active" } });
+  if (remaining === 0) {
+    await prisma.userInvite.updateMany({ where: { userId: m.user.id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+  }
+  await recordAuditEvent(req, {
+    objectType: "organization_membership",
+    objectId: m.memberships[0].id,
+    action: "remove",
+    beforeData: { organizationId: m.organization.id, userId: m.user.id, roles: m.memberships.map((x) => x.roleCode) },
+    afterData: { status: "inactive", otherOrganizations: remaining },
+  });
+  res.json({ removed: true, otherOrganizations: remaining });
 });

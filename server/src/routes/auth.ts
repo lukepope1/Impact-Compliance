@@ -52,7 +52,7 @@ authRouter.post("/login", loginLimiter, async (req, res) => {
   // let a login attempt reveal which accounts exist.
   const genericError = { error: "Invalid email or password" };
 
-  if (!user || user.status !== "active" || !user.passwordHash) {
+  if (!user || user.status !== "active" || !user.passwordHash || user.memberships.length === 0) {
     return res.status(401).json(genericError);
   }
 
@@ -90,7 +90,7 @@ authRouter.get("/me", async (req, res) => {
       where: { id: payload.sub },
       include: { memberships: { where: { status: "active" }, include: { organization: true } } },
     });
-    if (!user || user.status !== "active") return res.status(401).json({ error: "Not authenticated" });
+    if (!user || user.status !== "active" || user.memberships.length === 0) return res.status(401).json({ error: "Not authenticated" });
     if (sessionPredatesPasswordChange(payload.iat, user.passwordChangedAt)) return res.status(401).json({ error: "Your password was changed. Sign in again." });
 
     res.json({

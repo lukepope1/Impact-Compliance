@@ -33,6 +33,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   if (!user || user.status !== "active") {
     return res.status(401).json({ error: "Unknown or inactive user" });
   }
+  if (user.memberships.length === 0) {
+    return res.status(401).json({ error: "You no longer have access to any organization" });
+  }
   if (sessionPredatesPasswordChange(payload.iat, user.passwordChangedAt)) {
     return res.status(401).json({ error: "Your password was changed. Sign in again." });
   }

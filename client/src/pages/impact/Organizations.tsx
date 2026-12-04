@@ -131,6 +131,7 @@ export function OrganizationPeople({ orgId }: { orgId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "", roleCode: "" });
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [result, setResult] = useState<{ email: string; r: InviteResult; kind?: "invite" | "reset" } | null>(null);
 
   function load() {
@@ -169,6 +170,18 @@ export function OrganizationPeople({ orgId }: { orgId: string }) {
       setError(String((err as Error).message ?? err));
     }
   }
+  async function act(label: string, question: string, run: () => Promise<unknown>) {
+    if (!window.confirm(question)) return;
+    setError(null);
+    setResult(null);
+    try {
+      await run();
+      setNotice(label);
+      load();
+    } catch (err) {
+      setError(String((err as Error).message ?? err));
+    }
+  }
   async function resend(userId: string, email: string) {
     setError(null);
     try {
@@ -189,6 +202,7 @@ export function OrganizationPeople({ orgId }: { orgId: string }) {
           {data.organization.organizationType === "cde" ? "CDE" : data.organization.organizationType === "qalicb" ? "QALICB" : "Impact Marketplace"} · fiscal year ends {data.organization.fiscalYearEndMonth}/{data.organization.fiscalYearEndDay}
         </p>
         {error && <div className="alert alert-error">{error}</div>}
+        {notice && <div className="alert alert-success">{notice}</div>}
         {result && <InviteResultNotice email={result.email} r={result.r} kind={result.kind} />}
         <div className="table-wrap">
           <table>
@@ -212,6 +226,14 @@ export function OrganizationPeople({ orgId }: { orgId: string }) {
                   <td>
                     {m.userStatus === "invited" && <button type="button" onClick={() => resend(m.userId, m.email)}>Resend invite</button>}
                     {m.userStatus === "active" && <button type="button" onClick={() => sendReset(m.userId, m.email)}>Send password reset</button>}
+                    <span className="d-flex gap-8 flex-wrap mt-4">
+                      {m.userStatus === "disabled" ? (
+                        <button type="button" className="btn-secondary" onClick={() => act(`Re-enabled ${m.email}.`, `Re-enable ${m.email}? They can sign in again.`, () => api.enableMember(orgId, m.userId))}>Re-enable</button>
+                      ) : (
+                        <button type="button" className="btn-secondary" onClick={() => act(`Disabled ${m.email}.`, `Disable ${m.email}? They are signed out at once and can't sign in to any organization until re-enabled.`, () => api.disableMember(orgId, m.userId))}>Disable</button>
+                      )}
+                      <button type="button" className="btn-secondary" onClick={() => act(`Removed ${m.email} from ${data.organization.legalName}.`, `Remove ${m.email} from ${data.organization.legalName}? They lose access to its deals. Inviting them again restores it.`, () => api.removeMember(orgId, m.userId))}>Remove</button>
+                    </span>
                   </td>
                 </tr>
               ))}
