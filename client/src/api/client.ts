@@ -607,6 +607,17 @@ export interface SubCdeRow {
   checklist: QeiChecklistStep[] | null;
   checklistQeiId: string | null;
   plannedQeiId: string | null;
+  /** Whether AMIS will let the Sub-CDE be dissolved (Sub-CDE Dissolution guide, February 2022). */
+  dissolution: {
+    status: "dissolved" | "no_qeis" | "planned_qei" | "in_period" | "eligible";
+    /** When the last QEI's seven-year compliance period ends. */
+    eligibleFrom: string | null;
+    qeis: number;
+    qeisInPeriod: { qeiId: string; qeiDate: string; periodEnd: string }[];
+    closeoutsCertified: number;
+    dissolvedOn: string | null;
+    reason: string | null;
+  };
 }
 
 export interface QeiChecklistStep {
@@ -1277,6 +1288,9 @@ export const api = {
     }),
   closeQei: (qeiId: string, data: { qeiDate: string; amount: number }) =>
     request<{ id: string }>(`/allocations/qeis/${qeiId}/close`, { method: "POST", body: JSON.stringify(data) }),
+  recordSubCdeDissolution: (subCdeId: string, dissolvedOn: string, reason: string) =>
+    request<{ id: string }>(`/allocations/sub-cdes/${subCdeId}/dissolution`, { method: "POST", body: JSON.stringify({ dissolvedOn, reason }) }),
+  clearSubCdeDissolution: (subCdeId: string) => request<{ id: string }>(`/allocations/sub-cdes/${subCdeId}/dissolution`, { method: "DELETE" }),
   recordSubstantiallyAllTest: (subCdeId: string, testDate: string) =>
     request<{ id: string }>(`/allocations/sub-cdes/${subCdeId}/tests`, { method: "POST", body: JSON.stringify({ testDate }) }),
   recordQliciPayment: (data: { qliciId: string; paymentDate: string; principal: number; interest: number; note?: string | null }) =>

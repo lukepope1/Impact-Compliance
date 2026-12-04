@@ -227,6 +227,8 @@ function AllocationView({
             </div>
           </div>
 
+          <Dissolution subCdes={a.subCdes} portal={portal} act={act} />
+
           <div className="card">
             <div className="d-flex justify-between items-baseline flex-wrap gap-8">
               <h2 className="m-0">Substantially-all test history</h2>
@@ -578,5 +580,111 @@ function PaymentForm({ subCdes, onSave, onCancel }: { subCdes: SubCdeRow[]; onSa
         <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+const DISSOLUTION_LABEL: Record<SubCdeRow["dissolution"]["status"], { label: string; badge: string }> = {
+  dissolved: { label: "Dissolved", badge: "badge-neutral" },
+  no_qeis: { label: "No QEIs", badge: "badge-neutral" },
+  planned_qei: { label: "QEI planned", badge: "badge-neutral" },
+  in_period: { label: "In compliance period", badge: "badge-info" },
+  eligible: { label: "Can be dissolved", badge: "badge-warning" },
+};
+
+/**
+ * Sub-CDE dissolution (CDFI Fund, "Subsidiary-CDE Dissolution and Dis-enjoinment in AMIS",
+ * February 2022). AMIS dissolves a Sub-CDE once every QEI is beyond its seven-year compliance
+ * period and the Allocation Agreement is Compliant; the dissolution itself is reported in AMIS
+ * and recorded here afterwards.
+ */
+function Dissolution({ subCdes, portal, act }: { subCdes: SubCdeRow[]; portal: CompliancePortal; act: (fn: () => Promise<unknown>, done: string) => Promise<void> }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [on, setOn] = useState(today());
+  const [reason, setReason] = useState("");
+  const rows = subCdes.filter((s) => s.dissolution.status !== "no_qeis" || s.dissolution.dissolvedOn);
+  if (rows.length === 0) return null;
+  const eligible = rows.filter((s) => s.dissolution.status === "eligible");
+  return (
+    <div className="card">
+      <div className="d-flex justify-between items-baseline flex-wrap gap-8">
+        <h2 className="m-0">Sub-CDE dissolution</h2>
+        <span className="text-sm muted">
+          AMIS dissolves a Sub-CDE once every QEI is past its seven-year compliance period and the Allocation Agreement is Compliant.{" "}
+          <a href="https://www.cdfifund.gov/system/files/2022-03/Sub_CDE_Dissolution_Guide_February_2022_C2L.pdf" target="_blank" rel="noreferrer">Guide (February 2022)</a>
+        </span>
+      </div>
+      {eligible.length > 0 && (
+        <div className="alert alert-warning mt-12">
+          {eligible.map((s) => s.code).join(", ")} {eligible.length === 1 ? "has" : "have"} every QEI past its compliance period. Confirm the Allocation Agreement's compliance status is Compliant in AMIS, then dissolve under Allocation → Inactive Sub CDE.
+        </div>
+      )}
+      <div className="table-wrap mt-12">
+        <table>
+          <thead>
+            <tr>
+              <th>Sub-CDE</th>
+              <th>QEIs</th>
+              <th>Last compliance period ends</th>
+              <th>QEI Closeout Reports</th>
+              <th>Status</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => {
+              const d = s.dissolution;
+              return (
+                <tr key={s.id}>
+                  <td>{s.code}{s.legalName ? <div className="text-sm muted">{s.legalName}</div> : null}</td>
+                  <td>
+                    {d.qeis}
+                    {d.qeisInPeriod.length > 0 && <div className="text-sm muted">{d.qeisInPeriod.length} still in period</div>}
+                  </td>
+                  <td>{d.eligibleFrom ? fmtDate(d.eligibleFrom) : "—"}</td>
+                  <td>
+                    <Link to={`/${portal}/compliance/amis/closeouts`}>{d.closeoutsCertified} of {d.qeis} certified</Link>
+                  </td>
+                  <td>
+                    <span className={`badge ${DISSOLUTION_LABEL[d.status].badge}`}>{DISSOLUTION_LABEL[d.status].label}</span>
+                    {d.dissolvedOn && <div className="text-sm muted">{fmtDate(d.dissolvedOn)} · {d.reason}</div>}
+                  </td>
+                  <td className="ta-right">
+                    {d.status === "eligible" && open !== s.id && (
+                      <button className="btn-secondary" onClick={() => { setOpen(s.id); setReason(""); setOn(today()); }}>Record dissolution</button>
+                    )}
+                    {d.status === "dissolved" && (
+                      <button className="btn-link" onClick={() => act(() => api.clearSubCdeDissolution(s.id), `Cleared the dissolution recorded for ${s.code}.`)}>Undo</button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {open && (
+        <form
+          className="form-grid mt-12"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const sub = rows.find((r) => r.id === open)!;
+            act(() => api.recordSubCdeDissolution(open, on, reason), `Recorded ${sub.code} as dissolved in AMIS.`).then(() => setOpen(null));
+          }}
+        >
+          <label>
+            Inactive Date (as entered in AMIS)
+            <input type="date" value={on} max={today()} onChange={(e) => setOn(e.target.value)} required />
+          </label>
+          <label>
+            Inactive Reason (as entered in AMIS)
+            <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} required />
+          </label>
+          <div className="d-flex gap-8">
+            <button type="submit">Save</button>
+            <button type="button" className="btn-secondary" onClick={() => setOpen(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

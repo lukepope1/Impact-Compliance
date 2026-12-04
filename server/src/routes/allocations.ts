@@ -18,6 +18,7 @@ import {
   testDates,
   type DealForCommitments,
 } from "../lib/allocationMetrics";
+import { compliancePeriodEnd } from "../lib/qeiCloseout";
 
 /**
  * Allocations, sub-CDEs, QEIs, substantially-all tests and the QLICI payment ledger.
@@ -77,7 +78,7 @@ async function subCdeForWrite(req: Request, res: Response, subCdeId: string) {
 }
 
 const SUB_CDE_INCLUDE = {
-  qeis: { orderBy: { qeiDate: "asc" as const } },
+  qeis: { orderBy: { qeiDate: "asc" as const }, include: { closeout: { select: { certifiedInAmisAt: true } } } },
   tests: { orderBy: { testDate: "asc" as const } },
   checklist: true,
   cdeParticipation: {
@@ -184,6 +185,37 @@ function describeSubCde(s: LoadedSubCde, now: Date) {
     checklist,
     checklistQeiId: checklistQei?.id ?? null,
     plannedQeiId: plannedQei?.id ?? null,
+    dissolution: dissolutionStatus(s, now),
+  };
+}
+
+/**
+ * Whether the Sub-CDE can be dissolved in AMIS (Sub-CDE Dissolution guide, February 2022, p.1):
+ * every QEI beyond its seven-year compliance period, and the Allocation Agreement Compliant.
+ * The platform can tell the first; the second is AMIS's compliance status, so it's shown as
+ * something to confirm there. QEI Closeout Reports are a separate requirement for each QEI,
+ * shown alongside because they fall due at the same point.
+ */
+function dissolutionStatus(s: LoadedSubCde, now: Date) {
+  const closed = s.qeis.filter((q) => !q.isPlanned);
+  const ends = closed.map((q) => compliancePeriodEnd(q.qeiDate));
+  const eligibleFrom = ends.length ? new Date(Math.max(...ends.map((d) => d.getTime()))) : null;
+  const inPeriod = closed.filter((q, i) => ends[i].getTime() > now.getTime()).map((q, i) => ({ qeiId: q.id, qeiDate: q.qeiDate, periodEnd: compliancePeriodEnd(q.qeiDate) }));
+  const closeoutsCertified = closed.filter((q) => q.closeout?.certifiedInAmisAt).length;
+  let status: "dissolved" | "no_qeis" | "planned_qei" | "in_period" | "eligible";
+  if (s.dissolvedOn) status = "dissolved";
+  else if (closed.length === 0) status = "no_qeis";
+  else if (s.qeis.some((q) => q.isPlanned)) status = "planned_qei";
+  else if (inPeriod.length) status = "in_period";
+  else status = "eligible";
+  return {
+    status,
+    eligibleFrom,
+    qeis: closed.length,
+    qeisInPeriod: inPeriod,
+    closeoutsCertified,
+    dissolvedOn: s.dissolvedOn,
+    reason: s.dissolutionReason,
   };
 }
 
@@ -479,6 +511,36 @@ const qeiSchema = z.object({
   investorName: z.string().trim().max(200).nullish(),
   isPlanned: z.boolean().optional(),
   form8874aSentAt: dateish.nullish(),
+});
+
+const dissolutionSchema = z.object({ dissolvedOn: dateish, reason: z.string().trim().min(1, "Give the Inactive Reason entered in AMIS").max(500) });
+
+/** Record that the Sub-CDE was dissolved (reported inactive) in AMIS. */
+allocationsRouter.post("/sub-cdes/:subCdeId/dissolution", async (req, res) => {
+  const sub = await subCdeForWrite(req, res, req.params.subCdeId);
+  if (!sub) return;
+  const parsed = dissolutionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid dissolution" });
+  const on = toDate(parsed.data.dissolvedOn)!;
+  const qeis = await prisma.qei.findMany({ where: { subCdeId: sub.id } });
+  if (qeis.some((q) => q.isPlanned)) return res.status(409).json({ error: "This Sub-CDE has a planned QEI. Remove it before recording a dissolution." });
+  if (qeis.length === 0) return res.status(409).json({ error: "This Sub-CDE has no QEIs, so there's nothing to dissolve from in AMIS." });
+  const open = qeis.filter((q) => compliancePeriodEnd(q.qeiDate).getTime() > on.getTime());
+  if (open.length) {
+    return res.status(409).json({ error: `AMIS only dissolves a Sub-CDE once every QEI is beyond its seven-year compliance period. ${open.length} ${open.length === 1 ? "QEI is" : "QEIs are"} still within it on that date.` });
+  }
+  const updated = await prisma.subCde.update({ where: { id: sub.id }, data: { dissolvedOn: on, dissolutionReason: parsed.data.reason, status: "ended" } });
+  await recordAuditEvent(req, { objectType: "sub_cde", objectId: sub.id, action: "sub_cde.dissolved", beforeData: sub, afterData: updated });
+  res.json(updated);
+});
+
+/** Undo a dissolution recorded by mistake. */
+allocationsRouter.delete("/sub-cdes/:subCdeId/dissolution", async (req, res) => {
+  const sub = await subCdeForWrite(req, res, req.params.subCdeId);
+  if (!sub) return;
+  const updated = await prisma.subCde.update({ where: { id: sub.id }, data: { dissolvedOn: null, dissolutionReason: null, status: sub.status === "ended" ? "unwinding" : sub.status } });
+  await recordAuditEvent(req, { objectType: "sub_cde", objectId: sub.id, action: "sub_cde.dissolution_cleared", beforeData: sub, afterData: updated });
+  res.json(updated);
 });
 
 allocationsRouter.post("/sub-cdes/:subCdeId/qeis", async (req, res) => {

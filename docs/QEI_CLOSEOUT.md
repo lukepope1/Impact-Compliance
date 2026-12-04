@@ -43,3 +43,16 @@ The questions that depend on Loan Status (p.9):
 - `PUT /:qeiId/projects/:dealId`: saves a project's Business Description Expanded.
 - `PUT /:qeiId/transactions/:qliciId`: saves a transaction's answers.
 - `POST /:qeiId/certified` with `{ certifiedOn }`: records the AMIS certification date.
+
+## Sub-CDE dissolution
+
+Source: CDFI Fund, *Subsidiary-CDE Dissolution and Dis-enjoinment in AMIS* (February 2022).
+
+AMIS lets an allocatee dissolve a Sub-CDE (Allocation → Inactive Sub CDE) only when:
+
+1. every QEI the Sub-CDE received is beyond its seven-year compliance period, and
+2. the Allocation Agreement's compliance status is Compliant.
+
+The Allocations & QEIs page has a **Sub-CDE dissolution** card that checks the first condition from QEI dates. It shows each Sub-CDE's last period end and how many QEI Closeout Reports are certified. The second condition is AMIS's own status, so the card only reminds the user to confirm it there.
+
+When a Sub-CDE has been dissolved in AMIS, record the Inactive Date and Inactive Reason entered there. The API (`POST /api/allocations/sub-cdes/:id/dissolution`) refuses a date while any QEI is still in its period, and also refuses when the Sub-CDE has a planned QEI or no QEIs. Recording a dissolution sets the Sub-CDE to `ended`. `DELETE` undoes it. Both actions are audited.

@@ -1621,6 +1621,10 @@ model SubCde {
   cdeParticipationId  String?           @unique @map("cde_participation_id")
   cdeParticipation    CdeParticipation? @relation(fields: [cdeParticipationId], references: [id], onDelete: SetNull)
   notes               String?
+  // Dissolution reported in AMIS (Sub-CDE Dissolution guide, February 2022): the Inactive Date
+  // and Inactive Reason entered there. AMIS then marks the Sub-CDE's certification Inactive.
+  dissolvedOn         DateTime?         @map("dissolved_on") @db.Date
+  dissolutionReason   String?           @map("dissolution_reason")
   createdAt           DateTime          @default(now()) @map("created_at")
   updatedAt           DateTime          @updatedAt @map("updated_at")
 
