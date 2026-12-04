@@ -844,7 +844,7 @@ export const TLR_CATALOG: TlrObjectSpec[] = [
         "amisFieldName": "Below Market Interest Rate Origination",
         "column": "AH",
         "sortOrder": 34,
-        "dataType": "text",
+        "dataType": "boolean",
         "observed": [
           "YES",
           "NA"
@@ -918,7 +918,7 @@ export const TLR_CATALOG: TlrObjectSpec[] = [
         "amisFieldName": "Longer than Period Interest Only Payment",
         "column": "AN",
         "sortOrder": 40,
-        "dataType": "text",
+        "dataType": "boolean",
         "observed": [
           "YES",
           "NA"
@@ -944,7 +944,7 @@ export const TLR_CATALOG: TlrObjectSpec[] = [
         "amisFieldName": "Longer than Standard Amortization Period",
         "column": "AP",
         "sortOrder": 42,
-        "dataType": "text",
+        "dataType": "boolean",
         "observed": [
           "YES",
           "NA"
@@ -1442,7 +1442,7 @@ export const TLR_CATALOG: TlrObjectSpec[] = [
         "amisFieldName": "Native-Owned or Controlled Businesses",
         "column": "W",
         "sortOrder": 23,
-        "dataType": "text",
+        "dataType": "boolean",
         "observed": [],
         "populated": 0
       },
@@ -1892,7 +1892,7 @@ export const TLR_CATALOG: TlrObjectSpec[] = [
         "amisFieldName": "Environmental Sustainability Outcome",
         "column": "BJ",
         "sortOrder": 62,
-        "dataType": "text",
+        "dataType": "decimal",
         "observed": [],
         "populated": 0
       },
@@ -2329,7 +2329,7 @@ export const TLR_CATALOG: TlrObjectSpec[] = [
         "amisFieldName": "Located in a Hot Zone",
         "column": "CY",
         "sortOrder": 103,
-        "dataType": "text",
+        "dataType": "boolean",
         "observed": [
           "NO",
           "NA"
@@ -2363,7 +2363,7 @@ export const TLR_CATALOG: TlrObjectSpec[] = [
         "amisFieldName": "Medically Underserved Area",
         "column": "DB",
         "sortOrder": 106,
-        "dataType": "text",
+        "dataType": "boolean",
         "observed": [
           "NA",
           "NO"
@@ -2432,7 +2432,7 @@ export const TLR_CATALOG: TlrObjectSpec[] = [
         "amisFieldName": "Food Desert",
         "column": "DH",
         "sortOrder": 112,
-        "dataType": "text",
+        "dataType": "boolean",
         "observed": [
           "NA",
           "NO",

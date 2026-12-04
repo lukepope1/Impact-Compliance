@@ -1459,7 +1459,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 73,
     "mandatory": true,
     "conditions": [],
-    "format": "mm/dd/yyyy",
+    "format": "Date Format yyyy",
     "validations": [
       "Mandatory Field. Date Format yyyy",
       "Automatically populated field.",

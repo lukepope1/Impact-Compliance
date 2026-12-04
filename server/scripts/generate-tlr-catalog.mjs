@@ -17,6 +17,21 @@ import { join } from "node:path";
  * observed values so a wrong guess is visible rather than silent.
  */
 
+// Where the sample workbook's values misled inferType, the type the CDFI Fund's TLR guidance
+// (May 2026) states wins. YES/NO(/NA) fields are boolean (NA is stored as text alongside);
+// the environmental outcome is a measured quantity. "Numeric" identifiers — ZIP, FIPS, TIN,
+// NAICS, project numbers — stay text so leading zeros survive; a digits-only rule checks them.
+const TYPE_FROM_GUIDANCE = {
+  "tlr_note.below_market_interest_rate_origination": "boolean",
+  "tlr_note.longer_than_period_interest_only_payment": "boolean",
+  "tlr_note.longer_than_standard_amortization_period": "boolean",
+  "tlr_project.native_owned_or_controlled_businesses": "boolean",
+  "tlr_project.located_in_a_hot_zone": "boolean",
+  "tlr_project.medically_underserved_area": "boolean",
+  "tlr_project.food_desert": "boolean",
+  "tlr_project.environmental_sustainability_outcome": "decimal"
+};
+
 const source = process.argv[2];
 if (!source) {
   console.error("Usage: node server/scripts/generate-tlr-catalog.mjs <path-to-tlr.xlsx>");
@@ -123,7 +138,7 @@ const objects = sheetNames.map((amisObject, i) => {
         amisFieldName: label,
         column: col,
         sortOrder: idx + 1,
-        dataType: inferType(label, values),
+        dataType: TYPE_FROM_GUIDANCE[`${amisObject.replace(/__c$/, "")}.${code}`] ?? inferType(label, values),
         observed: [...new Set(values)].slice(0, 5),
         populated: values.length,
       };
@@ -131,6 +146,7 @@ const objects = sheetNames.map((amisObject, i) => {
 
   return { amisObject, sampleRowCount: rows.length - 1, fields };
 });
+
 
 const total = objects.reduce((sum, o) => sum + o.fields.length, 0);
 

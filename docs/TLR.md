@@ -324,6 +324,12 @@ Fields are matched to the catalog by AMIS object and column letter. All 194 matc
 - "one or more notes";
 - the guidance's own typos, such as RERHCO.
 
+**Field types.** Where the sample workbook led the catalog to the wrong type, the type the guidance states wins. That fix lives in `TYPE_FROM_GUIDANCE` in `generate-tlr-catalog.mjs`, so a regeneration keeps it:
+- eight YES/NO(/NA) fields are boolean;
+- Quantify Environmental Restoration/Sustainability Outcome is decimal.
+
+"Numeric" identifiers stay text so leading zeros survive. These are ZIP, ZIP+4, FIPS, TIN, NAICS, CDE certification number and the project numbers. They are checked as digits only, except the note sheet's Project Number, which is AMIS's "TLRP-…" ID. Fiscal Year is a four-digit year ("Date Format yyyy", p.73).
+
 `GET /api/deals/:dealId/tlr/issues/:year` returns a deal's issues. The workspace response carries `guidance` on each field and `guidanceSource`.
 
 ## Multi-CDE checks

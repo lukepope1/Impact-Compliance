@@ -70,8 +70,11 @@ export function checkValue(fieldCode: string, value: unknown): string | null {
     const len = maxLength(r);
     if (len && value.length > len) return `${value.length} characters; AMIS allows up to ${len} (${cite(r)}).`;
     if (/up to eight digits/i.test(r.format ?? "") && !/^\d{1,8}$/.test(value.trim())) return `Must be digits only, up to eight (${cite(r)}).`;
-    if (/^Response must be numeric/i.test(r.format ?? "") && value.trim() !== "" && !Number.isFinite(Number(value.replace(/[$,]/g, "")))) {
-      return `Must be a number (${cite(r)}).`;
+    // "Numeric" identifiers (ZIP, FIPS, TIN, NAICS, project numbers) are kept as text so leading
+    // zeros survive; the guidance's rule means digits only. The note sheet's Project Number is the
+    // id AMIS assigns ("TLRP-00021987"), so the rule doesn't fit it.
+    if (/^Response must be numeric/i.test(r.format ?? "") && fieldCode !== "tlr_note.project_number" && !/^\d+$/.test(value.trim())) {
+      return `Must be digits only (${cite(r)}).`;
     }
   }
 

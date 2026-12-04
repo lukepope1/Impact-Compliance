@@ -113,7 +113,8 @@ function parseBlock(b) {
 
   // The format sits on its own right-aligned line; take that line only, from "response must be".
   const fmLine = t.find((l) => /response must be/i.test(l));
-  if (fmLine && /mm\/dd\/yyyy/i.test(fmLine)) out.format = "mm/dd/yyyy";
+  if (!fmLine && t.some((l) => /Date Format yyyy\s*$/i.test(l))) out.format = "Date Format yyyy";
+  else if (fmLine && /mm\/dd\/yyyy/i.test(fmLine)) out.format = "mm/dd/yyyy";
   else if (fmLine) {
     const v = clean(fmLine.slice(fmLine.search(/response must be/i)).split(/\s{3,}/)[0]).replace(/\s+\d+$/, "");
     out.format = v.charAt(0).toUpperCase() + v.slice(1);
