@@ -60,3 +60,16 @@ When a Sub-CDE has been dissolved in AMIS, record the Inactive Date and Inactive
 ## From deal pages
 
 The CDE Deal Overview and the Impact deal page show a **QEI Closeout Reports** card listing every QEI that funds the deal, with its period end, fiscal year and status. Each row's Open link goes to that QEI's report. The card comes from `GET /api/qei-closeouts?dealId=…` and is hidden when no closed QEI funds the deal.
+
+## Demo Loan Status and Purpose
+
+The closeout report reads each note's Loan Status and Purpose from its latest TLR. In the review environment `prisma/demoLoanStatus.ts` seeds demo values so the report has something to show. These are invented demo data:
+
+| Note | Loan Status | Purpose |
+|---|---|---|
+| RIVER-QLICI-A | ACTIVE | BUSINESS |
+| QLICI-A (MILL-2025) | ACTIVE | BUSINESS |
+| QLICI-B (MILL-2025) | ACTIVE | RECOCOM |
+| HARBOR-QLICI-A | ACTIVE | RECOCOM |
+
+The codes are from the TLR guidance (Purpose p.51, Loan Status p.52). Each value is stored in the note's closing-year TLR, 2025 at the earliest. The seeder does nothing once any Loan Status or Purpose value exists, so it never overwrites real entries.

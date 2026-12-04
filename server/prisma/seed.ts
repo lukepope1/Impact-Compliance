@@ -5,6 +5,7 @@ import { seedPortfolioDemoData } from "./portfolioDemoData";
 import { seedTlrCatalog } from "./seedTlrCatalog";
 import { seedDemoAllocations } from "./demoAllocations";
 import { seedDemoObligations } from "./demoObligations";
+import { seedDemoLoanStatus } from "./demoLoanStatus";
 
 const prisma = new PrismaClient();
 
@@ -31,6 +32,7 @@ async function main() {
     // before them still gets the demo set. It no-ops once any allocation exists.
     console.log("Demo allocations:", await seedDemoAllocations(prisma));
     console.log("Demo CDE obligations:", await seedDemoObligations(prisma));
+    console.log("Demo Loan Status/Purpose:", await seedDemoLoanStatus(prisma));
     return;
   }
 
@@ -198,6 +200,7 @@ async function main() {
   console.log("Seeded:", { deals: 3, organizations: 7, users: 5 });
   console.log("Demo allocations:", await seedDemoAllocations(prisma));
   console.log("Demo CDE obligations:", await seedDemoObligations(prisma));
+  console.log("Demo Loan Status/Purpose:", await seedDemoLoanStatus(prisma));
   console.log(`Demo login password for all seeded users: ${DEV_PASSWORD}`);
   console.log("  compliance@impactmarketplace.com  (Impact compliance manager)");
   console.log("  jane.doe@millenniumholdings.example  (QALICB admin — MILL-2025)");
