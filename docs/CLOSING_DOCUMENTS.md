@@ -32,3 +32,7 @@ In the Requirement Builder, Impact can:
 Only a live document on the same deal can be linked.
 
 On the QALICB's task page, the source name links to the deal's documents only when the QALICB can open that document. A document shared only with Impact and the uploading CDE stays a plain name.
+
+## Notifying Impact
+
+When a CDE uploads a document, or a new version of one, every Impact super admin, compliance manager and analyst on the deal is notified in-app and by email (the notification type is `cde_document_uploaded`). The notification names the CDE, the document and its type, and the deal. It's listed in each user's notification preferences as "A CDE uploaded a document", so they can turn either channel off. QALICB and Impact uploads don't trigger it.

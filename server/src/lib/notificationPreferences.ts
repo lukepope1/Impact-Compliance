@@ -25,6 +25,11 @@ export const NOTIFICATION_EVENTS = [
     description: "Impact approved a submission and it's now awaiting your CDE's review.",
   },
   {
+    key: "cde_document_uploaded",
+    label: "A CDE uploaded a document",
+    description: "A CDE uploaded a closing document, or a new version of one, to a deal you work on.",
+  },
+  {
     key: "message_received",
     label: "A new request or message for me",
     description: "Someone started a message thread on a deal, addressed to an audience that includes you.",

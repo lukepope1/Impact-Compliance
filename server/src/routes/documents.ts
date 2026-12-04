@@ -7,6 +7,31 @@ import { storage, EVIDENCE_BUCKET, sanitizeFileName } from "../lib/storage";
 import { scanner, type ScanResult } from "../lib/scanner";
 import { canAccessDocument, orgTypeMap } from "../lib/documentAccess";
 import { requireDealAccess, requireRoleOnDealOrg } from "../middleware/auth";
+import { notify, resolveDealMembers } from "../lib/notifications";
+
+const IMPACT_ROLES = ["impact_super_admin", "impact_compliance_manager", "impact_analyst"] as const;
+
+/**
+ * Tells Impact a CDE sent a document, so closing documents don't sit unseen in the deal's
+ * list. Only Impact is told: it builds the requirements from them.
+ */
+async function notifyImpactOfCdeUpload(dealId: string, cdeOrgId: string | null | undefined, title: string, documentType: string, versionNumber: number) {
+  const [deal, org, targets] = await Promise.all([
+    prisma.deal.findUnique({ where: { id: dealId }, select: { dealCode: true, legalName: true } }),
+    cdeOrgId ? prisma.organization.findUnique({ where: { id: cdeOrgId }, select: { legalName: true } }) : null,
+    resolveDealMembers(dealId, [...IMPACT_ROLES]),
+  ]);
+  const who = org?.legalName ?? "A CDE";
+  const what = versionNumber > 1 ? `version ${versionNumber} of "${title}"` : `"${title}"`;
+  const dealLabel = deal ? `${deal.dealCode} · ${deal.legalName}` : "a deal";
+  await notify({
+    targets,
+    dealId,
+    notificationType: "cde_document_uploaded",
+    subject: `${who} uploaded ${versionNumber > 1 ? "a new version" : "a document"}: ${title}`,
+    body: `${who} uploaded ${what} (${documentType.replace(/_/g, " ")}) to ${dealLabel} — open the deal's Documents page to review it and link it to requirements.`,
+  });
+}
 
 export const documentsRouter = Router({ mergeParams: true });
 
@@ -178,6 +203,7 @@ documentsRouter.post(
       action: "upload",
       afterData: { title: doc.title, documentType: doc.documentType, checksum, scanStatus },
     });
+    if (isCdeOnly(roles)) await notifyImpactOfCdeUpload(req.params.dealId, ownerOrgId, doc.title, doc.documentType, 1);
 
     res.status(201).json(doc);
   }
@@ -251,6 +277,9 @@ documentsRouter.post(
       action: "upload_new_version",
       afterData: { documentId: doc.id, versionNumber: nextVersion, checksum, scanStatus },
     });
+    if (isCdeOnly(req.user!.memberships.map((m) => m.roleCode))) {
+      await notifyImpactOfCdeUpload(req.params.dealId, doc.ownerOrganizationId, doc.title, doc.documentType, nextVersion);
+    }
 
     res.status(201).json(version);
   }
