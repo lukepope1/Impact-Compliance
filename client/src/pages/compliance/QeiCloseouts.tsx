@@ -245,6 +245,7 @@ function CloseoutForm({ detail, onChange, onError }: { detail: QeiCloseoutDetail
             <strong>{t.qliciCode}</strong> <span className="muted">· {t.dealCode}</span>
             <div className="muted text-sm">
               From the {t.tlrYear ? `${t.tlrYear} ` : ""}TLR: Loan Status {t.loanStatus ?? "—"}, Purpose {t.purpose ?? "—"}
+              {t.tlrDemo && <span className="badge badge-warning ml-8" title="Invented demo data from the seed. Enter the real values in the deal's TLR.">Demo</span>}
             </div>
             <div className="form-grid mt-8">
               {t.questions.map((q) => (

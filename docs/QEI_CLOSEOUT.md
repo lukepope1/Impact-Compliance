@@ -73,3 +73,5 @@ The closeout report reads each note's Loan Status and Purpose from its latest TL
 | HARBOR-QLICI-A | ACTIVE | RECOCOM |
 
 The codes are from the TLR guidance (Purpose p.51, Loan Status p.52). Each value is stored in the note's closing-year TLR, 2025 at the earliest. The seeder does nothing once any Loan Status or Purpose value exists, so it never overwrites real entries.
+
+Seeded values are stored with `is_demo` set. The TLR editor and the closeout report show them with a **Demo** tag. Saving the field in the TLR editor writes a new row without the flag, so the tag goes away as soon as a real answer is entered. On an environment seeded before the flag existed, the seeder tags its own rows: no user, manual entry, and the exact demo value on the demo notes.

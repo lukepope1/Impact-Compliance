@@ -85,6 +85,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
         valueNumber: true,
         valueBoolean: true,
         valueDate: true,
+        isDemo: true,
         fieldDefinition: { select: { fieldCode: true } },
       },
     }),
@@ -114,6 +115,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
         (v.valueDate ? v.valueDate.toISOString().slice(0, 10) : null) ??
         (v.valueNumber === null ? null : Number(v.valueNumber)) ??
         v.valueText,
+      isDemo: v.isDemo,
     })),
   });
 });

@@ -32,19 +32,23 @@ const num = (d: unknown) => (d === null || d === undefined ? null : Number(d));
 async function tlrStatusFor(qliciIds: string[]) {
   const rows = await prisma.structuredValue.findMany({
     where: { qliciId: { in: qliciIds }, fieldDefinition: { fieldCode: { in: ["tlr_note.loan_status", "tlr_note.purpose"] } } },
-    select: { qliciId: true, valueText: true, reportingPeriodEnd: true, fieldDefinition: { select: { fieldCode: true } } },
+    select: { qliciId: true, valueText: true, isDemo: true, reportingPeriodEnd: true, fieldDefinition: { select: { fieldCode: true } } },
     orderBy: { reportingPeriodEnd: "desc" },
   });
-  const out = new Map<string, { loanStatus: string | null; purpose: string | null; tlrYear: number | null }>();
-  for (const id of qliciIds) out.set(id, { loanStatus: null, purpose: null, tlrYear: null });
+  const out = new Map<string, { loanStatus: string | null; purpose: string | null; tlrYear: number | null; tlrDemo: boolean }>();
+  for (const id of qliciIds) out.set(id, { loanStatus: null, purpose: null, tlrYear: null, tlrDemo: false });
   for (const r of rows) {
     const o = out.get(r.qliciId!)!;
     const year = r.reportingPeriodEnd ? r.reportingPeriodEnd.getUTCFullYear() : null;
     if (r.fieldDefinition.fieldCode === "tlr_note.loan_status" && o.loanStatus === null && r.valueText) {
       o.loanStatus = r.valueText;
       o.tlrYear = year;
+      o.tlrDemo ||= r.isDemo;
     }
-    if (r.fieldDefinition.fieldCode === "tlr_note.purpose" && o.purpose === null && r.valueText) o.purpose = r.valueText;
+    if (r.fieldDefinition.fieldCode === "tlr_note.purpose" && o.purpose === null && r.valueText) {
+      o.purpose = r.valueText;
+      o.tlrDemo ||= r.isDemo;
+    }
   }
   return out;
 }
@@ -110,6 +114,7 @@ async function buildCloseout(q: LoadedQei, now = new Date()) {
       dealCode: n.deal.dealCode,
       loanStatus: s.loanStatus,
       purpose: s.purpose,
+      tlrDemo: s.tlrDemo,
       tlrYear: s.tlrYear,
       answers,
       questions: questionsFor(s.loanStatus, s.purpose, answers),

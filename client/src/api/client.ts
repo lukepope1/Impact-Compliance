@@ -460,7 +460,8 @@ export interface TlrWorkspace {
   projectNumberField: string;
   qlicis: { id: string; qliciCode: string; qliciType: string; status: string }[];
   disbursements: TlrDisbursementRow[];
-  values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null }[];
+  /** isDemo: invented demo data from a seeder, shown with a Demo tag until someone saves a real answer. */
+  values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null; isDemo: boolean }[];
 }
 
 export type ComplianceReportStatus = "overdue" | "drafting" | "submitted" | "in_review" | "approved" | "exported" | "none";
@@ -784,6 +785,8 @@ export interface QeiCloseoutFull extends QeiCloseoutSummary {
     loanStatus: string | null;
     purpose: string | null;
     tlrYear: number | null;
+    /** Loan Status or Purpose is seeded demo data. */
+    tlrDemo: boolean;
     answers: CloseoutTransactionAnswers;
     questions: CloseoutQuestion[];
     problems: CloseoutProblem[];

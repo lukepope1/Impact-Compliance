@@ -973,6 +973,9 @@ model StructuredValue {
   approvedById                                            String?           @map("approved_by")
   approvedBy                                                User?             @relation("StructuredValueApprovedBy", fields: [approvedById], references: [id])
   approvedAt                                                  DateTime?         @map("approved_at")
+  // Invented demo data from a seeder, shown with a "Demo" tag. Saving the field from the editor
+  // writes a new row without it, so the tag disappears once someone enters a real answer.
+  isDemo                   Boolean           @default(false) @map("is_demo")
   supersededById                                                String?           @unique @map("superseded_by")
   supersededBy                                                    StructuredValue?  @relation("SupersededChain", fields: [supersededById], references: [id])
   supersedes                                                        StructuredValue?  @relation("SupersededChain")

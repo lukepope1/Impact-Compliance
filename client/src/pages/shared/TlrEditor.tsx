@@ -60,6 +60,7 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
   const [baseline, setBaseline] = useState<Draft>({});
   const [activeObject, setActiveObject] = useState("tlr_project__c");
   const [activeQlici, setActiveQlici] = useState<string | null>(null);
+  const [demoKeys, setDemoKeys] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -75,6 +76,7 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
         const loaded = Object.fromEntries(w.values.map((v) => [keyOf(v.fieldCode, v.qliciId), String(v.value ?? "")]));
         setDraft(loaded);
         setBaseline(loaded);
+        setDemoKeys(new Set(w.values.filter((v) => v.isDemo).map((v) => keyOf(v.fieldCode, v.qliciId))));
         setActiveQlici((q) => q ?? w.qlicis[0]?.id ?? null);
       })
       .catch((e) => setError(String(e.message ?? e)));
@@ -417,6 +419,9 @@ export default function TlrEditor({ portal }: { portal: "impact" | "cde" }) {
                               {f.amisFieldName}
                               {f.guidance?.mandatory && <span className="required-mark" title="Mandatory (TLR guidance)"> *</span>}
                             </label>
+                            {demoKeys.has(k) && draft[k] === baseline[k] && (
+                              <span className="badge badge-warning ml-8" title="Invented demo data from the seed. Saving a value here replaces it.">Demo</span>
+                            )}
                             <div className="muted text-sm">{f.dataType}</div>
                             {f.keyOutcome && data.isMultiCde && (
                               <div className="muted text-sm" title="TLR guidance p.42">Multi-CDE key outcome: AMIS replaces it with the Lead CDE's project-wide figure</div>

@@ -22,7 +22,19 @@ const DEMO_PURPOSE: Record<string, string> = {
 export async function seedDemoLoanStatus(prisma: PrismaClient) {
   const codes = ["tlr_note.loan_status", "tlr_note.purpose"];
   if ((await prisma.structuredValue.count({ where: { fieldDefinition: { fieldCode: { in: codes } } } })) > 0) {
-    return { skipped: "Loan Status or Purpose already entered" };
+    // An environment seeded before the Demo tag existed: tag the rows this seeder wrote. They're
+    // the only ones on these notes with no user and the exact demo value.
+    let tagged = 0;
+    for (const [qliciCode, purpose] of Object.entries(DEMO_PURPOSE)) {
+      for (const [code, value] of [["tlr_note.loan_status", "ACTIVE"], ["tlr_note.purpose", purpose]]) {
+        const r = await prisma.structuredValue.updateMany({
+          where: { isDemo: false, enteredById: null, entryMethod: "manual", valueText: value, qlici: { qliciCode }, fieldDefinition: { fieldCode: code } },
+          data: { isDemo: true },
+        });
+        tagged += r.count;
+      }
+    }
+    return { skipped: "Loan Status or Purpose already entered", tagged };
   }
   const defs = await prisma.fieldDefinition.findMany({ where: { fieldCode: { in: codes } } });
   const status = defs.find((d) => d.fieldCode === "tlr_note.loan_status");
@@ -38,7 +50,7 @@ export async function seedDemoLoanStatus(prisma: PrismaClient) {
     const period = { reportingPeriodStart: new Date(Date.UTC(year, 0, 1)), reportingPeriodEnd: new Date(Date.UTC(year, 11, 31)) };
     for (const [def, value] of [[status, "ACTIVE"], [purpose, DEMO_PURPOSE[n.qliciCode]]] as const) {
       await prisma.structuredValue.create({
-        data: { dealId: n.dealId, qliciId: n.id, fieldDefinitionId: def.id, valueText: value, entryMethod: "manual", ...period },
+        data: { dealId: n.dealId, qliciId: n.id, fieldDefinitionId: def.id, valueText: value, entryMethod: "manual", isDemo: true, ...period },
       });
       created++;
     }
