@@ -338,6 +338,15 @@ Fields are matched to the catalog by AMIS object and column letter. All 194 matc
 
 `GET /api/deals/:dealId/tlr/issues/:year` returns a deal's issues. The workspace response carries `guidance` on each field and `guidanceSource`.
 
+## Loan Status ACTIVE END
+
+The guidance defines ACTIVE END as "Active but the financial note has reached the end of its seven-year compliance reporting period" (p.50). AMIS has no validation for it, so the platform checks it itself, as warnings:
+
+- A note reported ACTIVE whose compliance period ended by December 31 of the TLR year should be ACTIVE END.
+- A note reported ACTIVE END whose period hasn't ended yet should be ACTIVE.
+
+The period end is seven years after the QEI of the Sub-CDE that made the note. The note is tied to the Sub-CDE through its CDE participation. If that Sub-CDE has more than one QEI, the latest one counts. Notes with no linked QEI aren't checked. "ACTIVE END" and `ACTIVEEND` are treated as the same code.
+
 ## Multi-CDE checks
 
 A Multi-CDE Project is one project financed by several Allocatees. One Lead CDE creates the Multi-CDE Project record in AMIS, and AMIS assigns its number. Each participant then:

@@ -2,6 +2,7 @@ import { prisma } from "./prisma";
 import { EDITABLE_TLR_OBJECTS, PROJECT_NUMBER_FIELD } from "./tlrScope";
 import { crossFieldIssues, multiCdeIssues } from "./tlrMultiCde";
 import { DATE_ORIGINATED, THIRTY_SIX_MONTH_FIELDS, checkValue, clauseMet, describeCondition, guidanceFor, isoDate, simpleConditionsFor } from "./tlrGuidanceRules";
+import { compliancePeriodEnd } from "./qeiCloseout";
 
 /**
  * Validation of saved TLR values, run before a workbook is produced.
@@ -69,6 +70,9 @@ function addMonths(iso: string, months: number) {
   return d.toISOString().slice(0, 10);
 }
 
+const LOAN_STATUS = "tlr_note.loan_status";
+const LOAN_STATUS_PAGE = guidanceFor(LOAN_STATUS)?.page ?? 50;
+
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
@@ -78,8 +82,21 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
   const [current, prior, qlicis] = await Promise.all([
     loadValues(dealIds, year),
     loadValues(dealIds, year - 1),
-    prisma.qlici.findMany({ where: { dealId: { in: dealIds } }, select: { id: true, dealId: true, qliciCode: true } }),
+    prisma.qlici.findMany({ where: { dealId: { in: dealIds } }, select: { id: true, dealId: true, qliciCode: true, cdeParticipationId: true } }),
   ]);
+  // When each note's seven-year compliance period ends: seven years from the QEI of the
+  // Sub-CDE that made it (the Sub-CDE is tied to the note through its CDE participation).
+  const participationIds = [...new Set(qlicis.map((q) => q.cdeParticipationId).filter((x): x is string => !!x))];
+  const qeis = participationIds.length
+    ? await prisma.qei.findMany({ where: { isPlanned: false, subCde: { cdeParticipationId: { in: participationIds } } }, select: { qeiDate: true, subCde: { select: { cdeParticipationId: true } } } })
+    : [];
+  const periodEndByParticipation = new Map<string, string>();
+  for (const q of qeis) {
+    const end = isoDate(compliancePeriodEnd(q.qeiDate))!;
+    const p = q.subCde.cdeParticipationId!;
+    // A Sub-CDE with more than one QEI: the note is in period until the last one ends.
+    if (!periodEndByParticipation.has(p) || end > periodEndByParticipation.get(p)!) periodEndByParticipation.set(p, end);
+  }
   // Every draw on the deal is in the workbook, so every draw is checked.
   const draws = await prisma.disbursement.findMany({
     where: { qlici: { dealId: { in: dealIds } } },
@@ -228,6 +245,21 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
     // Hot Zone "Must be NO or NA if Date Originated is after 12/31/12" (TLR guidance p.119).
     if (v.get(key("tlr_project.located_in_a_hot_zone", null)) === true && originated.some((x) => x.d > "2012-12-31")) {
       issues.push({ level: "error", family: "field_rules", dealId, field: "Located in a Hot Zone", message: "Must be NO or NA for a note originated after 12/31/2012 (TLR guidance p.119)." });
+    }
+    // Loan Status ACTIVE END: "Active but the financial note has reached the end of its
+    // seven-year compliance reporting period" (TLR guidance p.50). Not an AMIS
+    // validation, so these are warnings: the period end is worked out from the QEI date.
+    for (const n of notes) {
+      const status = String(v.get(key(LOAN_STATUS, n.id)) ?? "").toUpperCase().replace(/[^A-Z]/g, "");
+      const end = n.cdeParticipationId ? periodEndByParticipation.get(n.cdeParticipationId) : undefined;
+      if (!status || !end) continue;
+      const reached = end <= `${year}-12-31`;
+      if (status === "ACTIVE" && reached) {
+        issues.push({ level: "warning", family: "field_rules", dealId, qliciCode: n.qliciCode, field: "Loan Status", message: `The note's seven-year compliance period ended ${end}, so an open note is reported as ACTIVE END, not ACTIVE (TLR guidance p.${LOAN_STATUS_PAGE}).` });
+      }
+      if (status === "ACTIVEEND" && !reached) {
+        issues.push({ level: "warning", family: "field_rules", dealId, qliciCode: n.qliciCode, field: "Loan Status", message: `ACTIVE END is for a note past its seven-year compliance period, which for this note ends ${end}. Report it as ACTIVE until then (TLR guidance p.${LOAN_STATUS_PAGE}).` });
+      }
     }
     const earliest = originated.map((x) => x.d).sort()[0] ?? null;
     const deadline = earliest ? addMonths(earliest, 36) : null;

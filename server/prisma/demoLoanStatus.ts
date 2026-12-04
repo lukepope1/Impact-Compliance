@@ -4,8 +4,8 @@ import type { PrismaClient } from "@prisma/client";
  * Demo TLR Loan Status and Purpose for the seeded QLICIs, so the QEI Closeout Report and the
  * TLR's Purpose-dependent rules have something to work from in the review environment.
  *
- * Codes are from the TLR guidance (May 2026, updated June 2026): Purpose p.51, Loan Status
- * p.52. Every demo note is ACTIVE, since all the seeded QEIs are inside their seven years.
+ * Codes are from the TLR guidance (May 2026, updated June 2026): Purpose p.49, Loan Status
+ * p.50. Every demo note is ACTIVE, since all the seeded QEIs are inside their seven years.
  * Purpose is a demo choice per note. MILL-2025 gets one note of each kind so both closeout
  * question sets (going concern and placed into service, guidance p.10) show.
  *
