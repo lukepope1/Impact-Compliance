@@ -4,7 +4,7 @@ import { useAuth } from "./AuthContext";
 import type { AuthUser } from "../api/client";
 
 const DEMO_ACCOUNTS = [
-  { label: "Impact — compliance manager", email: "compliance@impactmarketplace.com" },
+  { label: "Impact — super admin", email: "compliance@impactmarketplace.com" },
   { label: "QALICB — admin", email: "jane.doe@millenniumholdings.example" },
   { label: "CDE — reviewer", email: "reviewer@enterprisecde.example" },
 ];

@@ -35,6 +35,7 @@ async function main() {
     console.log("Demo CDE obligations:", await seedDemoObligations(prisma));
     console.log("Demo Loan Status/Purpose:", await seedDemoLoanStatus(prisma));
     console.log("Impact deal access repair:", await repairImpactDealAccess(prisma));
+    console.log("Demo super admin:", await ensureDemoSuperAdmin(prisma));
     return;
   }
 
@@ -59,7 +60,8 @@ async function main() {
       passwordHash,
       firstName: "Impact",
       lastName: "Manager",
-      memberships: { create: { organizationId: impact.id, roleCode: "impact_compliance_manager" } },
+      // Demo account: compliance manager plus super admin, so the demo can grant super admin.
+      memberships: { create: [{ organizationId: impact.id, roleCode: "impact_compliance_manager" }, { organizationId: impact.id, roleCode: "impact_super_admin" }] },
     },
   });
 
@@ -219,3 +221,15 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
+
+/** Gives the demo Impact account the super admin role on databases seeded before it had one. */
+async function ensureDemoSuperAdmin(db: PrismaClient) {
+  const m = await db.organizationMembership.findFirst({ where: { user: { email: "compliance@impactmarketplace.com" }, roleCode: "impact_compliance_manager" } });
+  if (!m) return "demo account not found";
+  await db.organizationMembership.upsert({
+    where: { organizationId_userId_roleCode: { organizationId: m.organizationId, userId: m.userId, roleCode: "impact_super_admin" } },
+    create: { organizationId: m.organizationId, userId: m.userId, roleCode: "impact_super_admin" },
+    update: { status: "active" },
+  });
+  return "ok";
+}

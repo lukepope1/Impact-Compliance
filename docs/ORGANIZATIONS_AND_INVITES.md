@@ -46,7 +46,7 @@ Passwords set from an invite must be at least 12 characters.
 The Impact sidebar has an **Admin** tab, shown only to super admins and compliance managers (analysts don’t see it).
 
 - **Organizations & people** (`/impact/admin/organizations`): CDEs and QALICBs and their people. Old `/impact/organizations` links redirect here.
-- **Impact team** (`/impact/admin/team`): Impact Marketplace’s own staff. Invite colleagues as analyst, compliance manager or super admin. Only a super admin can make someone a super admin.
+- **Impact team** (`/impact/admin/team`): Impact Marketplace’s own staff. Invite colleagues as analyst, compliance manager or super admin. Only a super admin can make someone a super admin. The demo Impact account (`compliance@impactmarketplace.com`) is a demo super admin as well as compliance manager.
 
 ## Disabling and removing people
 
