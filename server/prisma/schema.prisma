@@ -534,6 +534,7 @@ model Deal {
   exportBatches          ExportBatch[]
   notifications          Notification[]
   auditEvents            AuditEvent[]
+  qeiCloseoutProjects    QeiCloseoutProject[]
 
   @@map("deals")
 }
@@ -658,6 +659,7 @@ model Qlici {
   disbursements      Disbursement[]
   structuredValues   StructuredValue[]
   payments           QliciPayment[]
+  closeoutAnswers    QeiCloseoutTransaction[]
 
   @@unique([dealId, cdeParticipationId, qliciCode])
   @@map("qlicis")
@@ -1643,6 +1645,7 @@ model Qei {
   // Form 8874-A must reach the investor within 60 days of the QEI.
   form8874aSentAt  DateTime? @map("form_8874a_sent_at") @db.Date
   createdAt        DateTime  @default(now()) @map("created_at")
+  closeout         QeiCloseout?
 
   @@index([subCdeId, qeiDate])
   @@map("qeis")
@@ -1826,4 +1829,66 @@ model TlrSignOff {
 
   @@index([dealId, reportingYear])
   @@map("tlr_sign_offs")
+}
+
+// ---------- QEI Closeout Report ----------
+// Filed in AMIS once a QEI reaches the end of its seven-year compliance period, after that
+// year's TLR and ILR (CDFI Fund QEI Closeout Report Guidance, February 2022). The platform
+// prepares the answers here; certification itself happens in AMIS, and certifiedInAmisAt
+// records that it did. Choice fields hold the codes defined in lib/qeiCloseout.ts.
+
+model QeiCloseout {
+  id                 String    @id @default(uuid())
+  qeiId              String    @unique @map("qei_id")
+  qei                Qei       @relation(fields: [qeiId], references: [id], onDelete: Cascade)
+  // AMIS fills this from the QEI Disbursement Report; entered here to match it (p.7).
+  loanLossReserves   Decimal?  @map("loan_loss_reserves") @db.Decimal(18, 2)
+  llrUsage           String?   @map("llr_usage")
+  llrUsageOther      String?   @map("llr_usage_other")
+  certifiedInAmisAt  DateTime? @map("certified_in_amis_at") @db.Date
+  certifiedById      String?   @map("certified_by_id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  projects      QeiCloseoutProject[]
+  transactions  QeiCloseoutTransaction[]
+
+  @@map("qei_closeouts")
+}
+
+model QeiCloseoutProject {
+  id                          String      @id @default(uuid())
+  closeoutId                  String      @map("closeout_id")
+  closeout                    QeiCloseout @relation(fields: [closeoutId], references: [id], onDelete: Cascade)
+  dealId                      String      @map("deal_id")
+  deal                        Deal        @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  // "Business Description Expanded", 300 characters or less (p.8).
+  businessDescriptionExpanded String?     @map("business_description_expanded")
+  updatedAt                   DateTime    @updatedAt @map("updated_at")
+
+  @@unique([closeoutId, dealId])
+  @@map("qei_closeout_projects")
+}
+
+model QeiCloseoutTransaction {
+  id                       String      @id @default(uuid())
+  closeoutId               String      @map("closeout_id")
+  closeout                 QeiCloseout @relation(fields: [closeoutId], references: [id], onDelete: Cascade)
+  qliciId                  String      @map("qlici_id")
+  qlici                    Qlici       @relation(fields: [qliciId], references: [id], onDelete: Cascade)
+  performance              String?
+  refinancedOrSold         String?     @map("refinanced_or_sold")
+  refinanceSource          String?     @map("refinance_source")
+  refinanceSourceOther     String?     @map("refinance_source_other")
+  convertedToEquity        Boolean?    @map("converted_to_equity")
+  chargeOffReason          String?     @map("charge_off_reason")
+  packageIntendedResidual  Boolean?    @map("package_intended_residual")
+  noteStructuredResidual   Boolean?    @map("note_structured_residual")
+  valueAcquiredByQalicb    Decimal?    @map("value_acquired_by_qalicb") @db.Decimal(18, 2)
+  qalicbStatus             String?     @map("qalicb_status")
+  qalicbStatusComments     String?     @map("qalicb_status_comments")
+  updatedAt                DateTime    @updatedAt @map("updated_at")
+
+  @@unique([closeoutId, qliciId])
+  @@map("qei_closeout_transactions")
 }

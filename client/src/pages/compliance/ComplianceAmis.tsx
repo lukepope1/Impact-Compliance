@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type CdeObligationRow, type ComplianceAmis as AmisData, type ComplianceQuestionsRow, type IlrStatusRow, type TlrValidationIssue } from "../../api/client";
+import { api, type CdeObligationRow, type ComplianceAmis as AmisData, type ComplianceQuestionsRow, type IlrStatusRow, type QeiCloseoutRow, type TlrValidationIssue } from "../../api/client";
 import { useReportingYear } from "../shared/ReportingYear";
 import { fmtDate, type CompliancePortal } from "./complianceShared";
 
@@ -24,10 +24,12 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
   const [running, setRunning] = useState(false);
   const [ilrs, setIlrs] = useState<IlrStatusRow[] | null>(null);
   const [questions, setQuestions] = useState<ComplianceQuestionsRow[] | null>(null);
+  const [closeouts, setCloseouts] = useState<QeiCloseoutRow[] | null>(null);
   const [audits, setAudits] = useState<CdeObligationRow[] | null>(null);
   useEffect(() => {
     api.listIlrs(year).then((r) => setIlrs(r.reports)).catch(() => setIlrs([]));
     api.listComplianceQuestions(year).then((r) => setQuestions(r.organizations)).catch(() => setQuestions([]));
+    api.listQeiCloseouts().then((r) => setCloseouts(r.closeouts)).catch(() => setCloseouts([]));
   }, [year]);
   useEffect(() => {
     api.listCdeObligations().then((r) => setAudits(r.obligations.filter((o) => o.kind === "financial_audit"))).catch(() => setAudits([]));
@@ -157,6 +159,26 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
               </span>
             </div>
           ))}
+        </div>
+        <div className="stat-card stat-pending">
+          <div className="d-flex justify-between">
+            <strong>QEI Closeout Reports</strong>
+            <Link className="text-sm" to={`/${portal}/compliance/amis/closeouts?year=${year}`}>Open</Link>
+          </div>
+          {(() => {
+            if (!closeouts) return <div className="text-sm muted mt-8">…</div>;
+            // Due for this year: the QEI's seven years end in this fiscal year, or ended earlier and it's still not certified.
+            const due = closeouts.filter((c) => c.fiscalYear <= year && c.status !== "waived" && c.status !== "not_due" && c.status !== "certified");
+            const next = closeouts.filter((c) => c.status === "not_due").sort((a, b) => a.periodEnd.localeCompare(b.periodEnd))[0];
+            return (
+              <>
+                <div className="text-sm mt-8">
+                  {due.length ? `${due.length} to file (${due.filter((c) => c.status === "ready").length} ready)` : "None to file this year"}
+                </div>
+                {next && <div className="text-sm muted mt-8">Next: {next.subCdeCode} QEI, seven years end {fmtDate(next.periodEnd)} (FY{next.fiscalYear})</div>}
+              </>
+            );
+          })()}
         </div>
         <div className="stat-card stat-pending">
           <div className="d-flex justify-between"><strong>Financial statement audit</strong></div>

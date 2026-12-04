@@ -716,6 +716,73 @@ export interface IlrCatalog {
 }
 export interface IlrIssue { key: string; ref: string; level: "error" | "warning"; message: string }
 export interface IlrProgress { asked: number; answered: number }
+export type QeiCloseoutStatus = "not_due" | "waived" | "not_started" | "in_progress" | "ready" | "certified";
+export interface CloseoutProblem { level: "error" | "warning"; message: string }
+export interface QeiCloseoutSummary {
+  qeiId: string;
+  organizationId: string;
+  organizationName: string;
+  allocationRound: string;
+  subCdeCode: string;
+  subCdeName: string | null;
+  qeiDate: string;
+  qeiAmount: number;
+  investorName: string | null;
+  /** Seventh anniversary of the QEI. */
+  periodEnd: string;
+  /** The allocatee fiscal year the period ends in: the year the closeout is filed for. */
+  fiscalYear: number;
+  status: QeiCloseoutStatus;
+  errors: number;
+  noTransactions: boolean;
+  certifiedInAmisAt: string | null;
+}
+export interface QeiCloseoutRow extends QeiCloseoutSummary { projects: number; transactions: number; canEdit: boolean }
+export interface CloseoutTransactionAnswers {
+  performance: string | null;
+  refinancedOrSold: string | null;
+  refinanceSource: string | null;
+  refinanceSourceOther: string | null;
+  convertedToEquity: boolean | null;
+  chargeOffReason: string | null;
+  packageIntendedResidual: boolean | null;
+  noteStructuredResidual: boolean | null;
+  valueAcquiredByQalicb: number | null;
+  qalicbStatus: string | null;
+  qalicbStatusComments: string | null;
+}
+export interface CloseoutQuestion {
+  key: keyof CloseoutTransactionAnswers;
+  label: string;
+  kind: "choice" | "boolean" | "text" | "amount";
+  options?: Record<string, string>;
+  page: number;
+  max?: number;
+}
+export interface QeiCloseoutFull extends QeiCloseoutSummary {
+  detail: { loanLossReserves: number | null; llrUsage: string | null; llrUsageOther: string | null; problems: CloseoutProblem[] };
+  projects: { dealId: string; dealCode: string; projectName: string | null; businessDescriptionExpanded: string | null; problems: CloseoutProblem[] }[];
+  transactions: {
+    qliciId: string;
+    qliciCode: string;
+    dealId: string;
+    dealCode: string;
+    loanStatus: string | null;
+    purpose: string | null;
+    tlrYear: number | null;
+    answers: CloseoutTransactionAnswers;
+    questions: CloseoutQuestion[];
+    problems: CloseoutProblem[];
+  }[];
+}
+export interface QeiCloseoutDetail {
+  guide: { title: string; url: string };
+  options: Record<string, Record<string, string>>;
+  limits: { businessDescriptionExpanded: number; refinanceSourceOther: number };
+  closeout: QeiCloseoutFull;
+  canEdit: boolean;
+}
+
 export type ComplianceQuestionsStatus = "no_commitments" | "not_started" | "in_progress" | "complete";
 export interface ComplianceQuestionsSummary {
   status: ComplianceQuestionsStatus;
@@ -1122,6 +1189,16 @@ export const api = {
   getComplianceQuestions: (orgId: string, year: number) => request<ComplianceQuestionsDetail>(`/compliance-questions/${orgId}/${year}`),
   answerComplianceQuestion: (orgId: string, year: number, commitmentId: string, body: { explanation?: string; confirm?: boolean }) =>
     request<ComplianceQuestionsDetail>(`/compliance-questions/${orgId}/${year}/${commitmentId}`, { method: "PUT", body: JSON.stringify(body) }),
+  listQeiCloseouts: () => request<{ guide: { title: string; url: string }; closeouts: QeiCloseoutRow[] }>(`/qei-closeouts`),
+  getQeiCloseout: (qeiId: string) => request<QeiCloseoutDetail>(`/qei-closeouts/${qeiId}`),
+  saveQeiCloseoutDetail: (qeiId: string, body: { loanLossReserves?: number | null; llrUsage?: string | null; llrUsageOther?: string | null }) =>
+    request<{ closeout: QeiCloseoutFull }>(`/qei-closeouts/${qeiId}`, { method: "PUT", body: JSON.stringify(body) }),
+  saveQeiCloseoutProject: (qeiId: string, dealId: string, businessDescriptionExpanded: string | null) =>
+    request<{ closeout: QeiCloseoutFull }>(`/qei-closeouts/${qeiId}/projects/${dealId}`, { method: "PUT", body: JSON.stringify({ businessDescriptionExpanded }) }),
+  saveQeiCloseoutTransaction: (qeiId: string, qliciId: string, body: Partial<CloseoutTransactionAnswers>) =>
+    request<{ closeout: QeiCloseoutFull }>(`/qei-closeouts/${qeiId}/transactions/${qliciId}`, { method: "PUT", body: JSON.stringify(body) }),
+  recordQeiCloseoutCertified: (qeiId: string, certifiedOn: string) =>
+    request<{ closeout: QeiCloseoutFull }>(`/qei-closeouts/${qeiId}/certified`, { method: "POST", body: JSON.stringify({ certifiedOn }) }),
   listIlrs: (year: number) => request<{ fiscalYear: number; reports: IlrStatusRow[] }>(`/ilr?year=${year}`),
   getIlr: (orgId: string, year: number) => request<IlrDetail>(`/ilr/${orgId}/${year}`),
   saveIlr: (orgId: string, year: number, answers: Record<string, unknown>, carriedKeys?: string[]) =>
