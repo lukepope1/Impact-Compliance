@@ -56,6 +56,17 @@ Each person on an organization’s list has **Disable** (or **Re-enable**) and *
 - **Remove** takes the person out of this organization only. The membership is kept as inactive for history, and the person drops off the list. With no organization left they can’t sign in. Inviting them again restores the membership; their password is unchanged.
 - Guards: you can’t disable or remove yourself; only a super admin can disable or remove a super admin; the last active super admin can’t be disabled or removed. A disabled account must be re-enabled before it can be invited again.
 
+## CDE admins manage their own team
+
+A CDE admin (`cde_admin`) gets a **Team** page in the CDE portal (`/cde/team`) for each CDE they administer. There they can invite colleagues as CDE admin, reviewer or viewer, resend invites, send password resets and remove people from their CDE. The invite email says a colleague at that CDE invited them.
+
+Limits, enforced on the server (`requireOrgAdmin` in `server/src/routes/organizations.ts`):
+
+- only their own CDE; any other organization is refused (403);
+- CDE roles only;
+- no disabling or re-enabling accounts, and no creating organizations; those stay with Impact, since an account can belong to more than one organization;
+- reviewers and viewers can’t see or manage the team.
+
 ## Password reset
 
 - **Self-service:** "Forgot password?" on the sign-in page asks for an email. The reply is the same whether or not the email has an account, so it cannot be used to find out who is on the platform. The link goes only to that inbox.
@@ -66,5 +77,4 @@ Each person on an organization’s list has **Disable** (or **Re-enable**) and *
 
 ## Not yet built
 
-- CDE admins inviting their own colleagues
 - a real identity provider in place of the local password login

@@ -9,6 +9,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/cde/issues", label: "Issues" },
   { to: "/cde/documents", label: "Documents" },
   { to: "/cde/messages", label: "Messages" },
+  { to: "/cde/team", label: "Team", roles: ["cde_admin"] },
 ];
 
 export default function CdeLayout() {

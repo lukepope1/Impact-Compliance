@@ -13,6 +13,7 @@ import QalicbDashboard from "./pages/qalicb/QalicbDashboard";
 import QalicbComplianceTasks from "./pages/qalicb/QalicbComplianceTasks";
 import RequirementWorkspace from "./pages/qalicb/RequirementWorkspace";
 import CdeLayout from "./pages/cde/CdeLayout";
+import CdeTeam from "./pages/cde/CdeTeam";
 import CdePortfolio from "./pages/cde/CdePortfolio";
 import CdeDealOverview from "./pages/cde/CdeDealOverview";
 import ImpactAuditAll from "./pages/impact/ImpactAuditAll";
@@ -150,6 +151,7 @@ export default function App() {
           <Route path="issues" element={<IssuesAll portal="cde" />} />
           <Route path="documents" element={<DocumentsAll portal="cde" />} />
           <Route path="messages" element={<MessagesAll portal="cde" />} />
+          <Route path="team" element={<CdeTeam />} />
           <Route path="amis" element={<AmisAll portal="cde" />} />
           <Route path="deals/:dealId" element={<CdeDealOverview />} />
           <Route path="deals/:dealId/documents" element={<Documents />} />

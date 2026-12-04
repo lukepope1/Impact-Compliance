@@ -39,7 +39,7 @@ async function issueLink(req: Request, userId: string, purpose: LinkPurpose, exp
  * Issues a new invite link for a user and emails it. The link is also returned so the
  * inviting admin can pass it along when email isn't configured.
  */
-export async function issueInvite(req: Request, user: { id: string; email: string; firstName: string | null }, organizationName: string) {
+export async function issueInvite(req: Request, user: { id: string; email: string; firstName: string | null }, organizationName: string, invitedBy = "Impact Marketplace") {
   const { link, url } = await issueLink(req, user.id, "invite", new Date(Date.now() + INVITE_DAYS * 86_400_000));
   const email: EmailResult = await sendEmail({
     to: user.email,
@@ -47,7 +47,7 @@ export async function issueInvite(req: Request, user: { id: string; email: strin
     body: [
       `Hello${user.firstName ? ` ${user.firstName}` : ""},`,
       "",
-      `Impact Marketplace has invited you to the NMTC Compliance platform as part of ${organizationName}.`,
+      `${invitedBy} has invited you to the NMTC Compliance platform as part of ${organizationName}.`,
       `Set your password here (the link works for ${INVITE_DAYS} days and only once):`,
       url,
     ].join("\n"),

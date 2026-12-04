@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type InviteResult, type Organization, type OrganizationMembers } from "../../api/client";
 import { humanize } from "../../utils/format";
+import { useAuth } from "../../auth/AuthContext";
 
 const ROLE_HELP: Record<string, string> = {
   cde_admin: "Reviews and approves, edits the CDE's own deal data and records",
@@ -126,7 +127,8 @@ export function NewOrganizationForm({ onCreated, fixedType, compact }: { onCreat
   );
 }
 
-export function OrganizationPeople({ orgId }: { orgId: string }) {
+export function OrganizationPeople({ orgId, canDisable = true }: { orgId: string; canDisable?: boolean }) {
+  const { user: me } = useAuth();
   const [data, setData] = useState<OrganizationMembers | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "", roleCode: "" });
@@ -226,14 +228,14 @@ export function OrganizationPeople({ orgId }: { orgId: string }) {
                   <td>
                     {m.userStatus === "invited" && <button type="button" onClick={() => resend(m.userId, m.email)}>Resend invite</button>}
                     {m.userStatus === "active" && <button type="button" onClick={() => sendReset(m.userId, m.email)}>Send password reset</button>}
-                    <span className="d-flex gap-8 flex-wrap mt-4">
-                      {m.userStatus === "disabled" ? (
+                    {m.userId !== me?.id && <span className="d-flex gap-8 flex-wrap mt-4">
+                      {!canDisable ? null : m.userStatus === "disabled" ? (
                         <button type="button" className="btn-secondary" onClick={() => act(`Re-enabled ${m.email}.`, `Re-enable ${m.email}? They can sign in again.`, () => api.enableMember(orgId, m.userId))}>Re-enable</button>
                       ) : (
                         <button type="button" className="btn-secondary" onClick={() => act(`Disabled ${m.email}.`, `Disable ${m.email}? They are signed out at once and can't sign in to any organization until re-enabled.`, () => api.disableMember(orgId, m.userId))}>Disable</button>
                       )}
                       <button type="button" className="btn-secondary" onClick={() => act(`Removed ${m.email} from ${data.organization.legalName}.`, `Remove ${m.email} from ${data.organization.legalName}? They lose access to its deals. Inviting them again restores it.`, () => api.removeMember(orgId, m.userId))}>Remove</button>
-                    </span>
+                    </span>}
                   </td>
                 </tr>
               ))}

@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
@@ -15,6 +15,21 @@ const ROLES_BY_TYPE: Record<string, string[]> = {
 };
 
 export const organizationsRouter = Router();
+
+/**
+ * Impact admins manage any organization's people. A CDE admin manages their own CDE's
+ * people: invite, resend, password reset and remove. Disabling an account stays with
+ * Impact, since an account can belong to more than one organization.
+ */
+function requireOrgAdmin(...alsoImpactRoles: string[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const ms = req.user?.memberships ?? [];
+    if (ms.some((m) => (ADMIN_ROLES as readonly string[]).includes(m.roleCode) || alsoImpactRoles.includes(m.roleCode))) return next();
+    if (ms.some((m) => m.roleCode === "cde_admin" && m.organizationId === req.params.organizationId)) return next();
+    return res.status(403).json({ error: "Insufficient role" });
+  };
+}
+const isImpactAdmin = (req: Request) => Boolean(req.user?.memberships.some((m) => (ADMIN_ROLES as readonly string[]).includes(m.roleCode)));
 
 /**
  * Lightweight lookup list for pickers (deal setup wizard's CDE/party selectors). This
@@ -125,7 +140,7 @@ organizationsRouter.post("/", requireRole(...ADMIN_ROLES), async (req, res) => {
 });
 
 /** The organization and its people, with each person's invite state. */
-organizationsRouter.get("/:organizationId/members", requireRole(...ADMIN_ROLES, "impact_analyst"), async (req, res) => {
+organizationsRouter.get("/:organizationId/members", requireOrgAdmin("impact_analyst"), async (req, res) => {
   const org = await prisma.organization.findUnique({ where: { id: req.params.organizationId } });
   if (!org) return res.status(404).json({ error: "Organization not found" });
   const memberships = await prisma.organizationMembership.findMany({
@@ -178,7 +193,7 @@ const inviteSchema = z.object({
  * password and gets a one-time link to set one. An email that already has an account just
  * gains the membership; it keeps its existing password and gets no link.
  */
-organizationsRouter.post("/:organizationId/invites", requireRole(...ADMIN_ROLES), async (req, res) => {
+organizationsRouter.post("/:organizationId/invites", requireOrgAdmin(), async (req, res) => {
   const parsed = inviteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const org = await prisma.organization.findUnique({ where: { id: req.params.organizationId } });
@@ -211,7 +226,7 @@ organizationsRouter.post("/:organizationId/invites", requireRole(...ADMIN_ROLES)
     });
     await recordAuditEvent(req, { objectType: "organization_membership", objectId: membership.id, action: "add_existing_user", afterData: { organizationId: org.id, userId: existing.id, roleCode } });
     // An invited user who never finished gets a fresh link; an active user signs in as usual.
-    const invite = existing.status === "invited" ? await issueInvite(req, existing, org.legalName) : null;
+    const invite = existing.status === "invited" ? await issueInvite(req, existing, org.legalName, isImpactAdmin(req) ? undefined : `A colleague at ${org.legalName}`) : null;
     return res.status(201).json({ userId: existing.id, addedExistingUser: true, ...(invite ?? {}) });
   }
 
@@ -225,7 +240,7 @@ organizationsRouter.post("/:organizationId/invites", requireRole(...ADMIN_ROLES)
       memberships: { create: { organizationId: org.id, roleCode: roleCode as never } },
     },
   });
-  const invite = await issueInvite(req, user, org.legalName);
+  const invite = await issueInvite(req, user, org.legalName, isImpactAdmin(req) ? undefined : `A colleague at ${org.legalName}`);
   await recordAuditEvent(req, {
     objectType: "user",
     objectId: user.id,
@@ -236,14 +251,14 @@ organizationsRouter.post("/:organizationId/invites", requireRole(...ADMIN_ROLES)
 });
 
 /** Sends a fresh invite link to someone who hasn't set a password yet; the old link stops working. */
-organizationsRouter.post("/:organizationId/invites/:userId/resend", requireRole(...ADMIN_ROLES), async (req, res) => {
+organizationsRouter.post("/:organizationId/invites/:userId/resend", requireOrgAdmin(), async (req, res) => {
   const membership = await prisma.organizationMembership.findFirst({
     where: { organizationId: req.params.organizationId, userId: req.params.userId },
     include: { organization: true, user: true },
   });
   if (!membership) return res.status(404).json({ error: "That person isn't in this organization" });
   if (membership.user.status !== "invited") return res.status(409).json({ error: "This person has already set a password" });
-  const invite = await issueInvite(req, membership.user, membership.organization.legalName);
+  const invite = await issueInvite(req, membership.user, membership.organization.legalName, isImpactAdmin(req) ? undefined : `A colleague at ${membership.organization.legalName}`);
   await recordAuditEvent(req, { objectType: "user", objectId: membership.user.id, action: "resend_invite", afterData: { expiresAt: invite.expiresAt, emailStatus: invite.emailStatus } });
   res.json(invite);
 });
@@ -252,7 +267,7 @@ organizationsRouter.post("/:organizationId/invites/:userId/resend", requireRole(
  * Sends a password reset link to someone in this organization who has already set up their
  * account. The link is returned to the admin as well, for when email isn't configured.
  */
-organizationsRouter.post("/:organizationId/members/:userId/password-reset", requireRole(...ADMIN_ROLES), async (req, res) => {
+organizationsRouter.post("/:organizationId/members/:userId/password-reset", requireOrgAdmin(), async (req, res) => {
   const membership = await prisma.organizationMembership.findFirst({
     where: { organizationId: req.params.organizationId, userId: req.params.userId, status: "active" },
     include: { user: true },
@@ -329,7 +344,7 @@ organizationsRouter.post("/:organizationId/members/:userId/enable", requireRole(
  * for history). Their account and other organizations are untouched; with no organization
  * left they can no longer sign in. Inviting them again restores the membership.
  */
-organizationsRouter.delete("/:organizationId/members/:userId", requireRole(...ADMIN_ROLES), async (req, res) => {
+organizationsRouter.delete("/:organizationId/members/:userId", requireOrgAdmin(), async (req, res) => {
   const m = await memberForAction(req, res, { dropsSuperAdmin: true });
   if (!m) return;
   await prisma.organizationMembership.updateMany({ where: { organizationId: m.organization.id, userId: m.user.id, status: "active" }, data: { status: "inactive" } });
