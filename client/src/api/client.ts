@@ -143,6 +143,18 @@ export interface InviteResult {
   emailStatus?: "sent" | "failed";
 }
 
+export interface ResetInfo {
+  email: string;
+  firstName: string | null;
+  minPasswordLength: number;
+}
+
+export interface PasswordResetResult {
+  resetUrl: string;
+  expiresAt: string;
+  emailStatus: "sent" | "failed";
+}
+
 export interface InviteInfo {
   email: string;
   firstName: string | null;
@@ -1119,6 +1131,12 @@ export const api = {
     request<InviteResult>(`/organizations/${organizationId}/invites`, { method: "POST", body: JSON.stringify(data) }),
   resendInvite: (organizationId: string, userId: string) =>
     request<InviteResult>(`/organizations/${organizationId}/invites/${userId}/resend`, { method: "POST" }),
+  forgotPassword: (email: string) => request<{ message: string }>(`/auth/forgot-password`, { method: "POST", body: JSON.stringify({ email }) }),
+  getPasswordReset: (token: string) => request<ResetInfo>(`/auth/reset/${encodeURIComponent(token)}`),
+  resetPassword: (token: string, password: string) =>
+    request<{ email: string }>(`/auth/reset-password`, { method: "POST", body: JSON.stringify({ token, password }) }),
+  sendPasswordReset: (organizationId: string, userId: string) =>
+    request<PasswordResetResult>(`/organizations/${organizationId}/members/${userId}/password-reset`, { method: "POST" }),
   getInvite: (token: string) => request<InviteInfo>(`/auth/invite/${encodeURIComponent(token)}`),
   acceptInvite: (token: string, password: string) =>
     request<{ email: string }>(`/auth/accept-invite`, { method: "POST", body: JSON.stringify({ token, password }) }),

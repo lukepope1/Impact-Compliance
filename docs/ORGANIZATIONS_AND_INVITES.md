@@ -41,9 +41,16 @@ Passwords set from an invite must be at least 12 characters.
 
 `APP_URL` sets the address invite links point to, e.g. `https://compliance.example.com`. Without it, links use the address the inviting admin's browser is on, then `CLIENT_ORIGIN`.
 
+## Password reset
+
+- **Self-service:** "Forgot password?" on the sign-in page asks for an email. The reply is the same whether or not the email has an account, so it cannot be used to find out who is on the platform. The link goes only to that inbox.
+- **Sent by Impact:** on Organizations, an admin clicks "Send password reset" next to an active person. The link is emailed and also shown on screen, for when email is not set up.
+- A reset link works once, for one hour. Sending a new one cancels the old one. Someone who has not accepted their invite gets "Resend invite" instead.
+- Setting a new password signs the account out of every other session.
+- Requests, admin sends and completed resets are written to the audit log.
+
 ## Not yet built
 
 - CDE admins inviting their own colleagues
 - disabling a person or removing them from an organization
-- password reset for someone who has forgotten their password
 - a real identity provider in place of the local password login

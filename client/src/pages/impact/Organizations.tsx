@@ -129,7 +129,7 @@ function OrganizationPeople({ orgId }: { orgId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ firstName: "", lastName: "", email: "", roleCode: "" });
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ email: string; r: InviteResult } | null>(null);
+  const [result, setResult] = useState<{ email: string; r: InviteResult; kind?: "invite" | "reset" } | null>(null);
 
   function load() {
     api
@@ -158,6 +158,15 @@ function OrganizationPeople({ orgId }: { orgId: string }) {
       setBusy(false);
     }
   }
+  async function sendReset(userId: string, email: string) {
+    setError(null);
+    try {
+      const r = await api.sendPasswordReset(orgId, userId);
+      setResult({ email, kind: "reset", r: { inviteUrl: r.resetUrl, expiresAt: r.expiresAt, emailStatus: r.emailStatus } });
+    } catch (err) {
+      setError(String((err as Error).message ?? err));
+    }
+  }
   async function resend(userId: string, email: string) {
     setError(null);
     try {
@@ -178,7 +187,7 @@ function OrganizationPeople({ orgId }: { orgId: string }) {
           {data.organization.organizationType === "cde" ? "CDE" : "QALICB"} · fiscal year ends {data.organization.fiscalYearEndMonth}/{data.organization.fiscalYearEndDay}
         </p>
         {error && <div className="alert alert-error">{error}</div>}
-        {result && <InviteResultNotice email={result.email} r={result.r} />}
+        {result && <InviteResultNotice email={result.email} r={result.r} kind={result.kind} />}
         <div className="table-wrap">
           <table>
             <thead>
@@ -198,7 +207,10 @@ function OrganizationPeople({ orgId }: { orgId: string }) {
                           : "Invite expired"
                         : humanize(m.userStatus)}
                   </td>
-                  <td>{m.userStatus === "invited" && <button type="button" onClick={() => resend(m.userId, m.email)}>Resend invite</button>}</td>
+                  <td>
+                    {m.userStatus === "invited" && <button type="button" onClick={() => resend(m.userId, m.email)}>Resend invite</button>}
+                    {m.userStatus === "active" && <button type="button" onClick={() => sendReset(m.userId, m.email)}>Send password reset</button>}
+                  </td>
                 </tr>
               ))}
               {data.members.length === 0 && <tr><td className="state-cell" colSpan={4}>No one yet. Invite the first person below.</td></tr>}
@@ -229,16 +241,17 @@ function OrganizationPeople({ orgId }: { orgId: string }) {
   );
 }
 
-function InviteResultNotice({ email, r }: { email: string; r: InviteResult }) {
+function InviteResultNotice({ email, r, kind = "invite" }: { email: string; r: InviteResult; kind?: "invite" | "reset" }) {
+  const what = kind === "reset" ? "password reset link" : "invite";
   const [copied, setCopied] = useState(false);
   if (r.addedExistingUser && !r.inviteUrl) {
     return <div className="alert alert-success">{email} already had an account, so they were added here and can sign in with their existing password.</div>;
   }
   return (
     <div className={`alert ${r.emailStatus === "sent" ? "alert-success" : "alert-warning"}`}>
-      {r.emailStatus === "sent" ? <>Invite emailed to {email}.</> : <>Email isn&apos;t set up here, so the invite wasn&apos;t emailed. Send {email} this link yourself:</>}
+      {r.emailStatus === "sent" ? <>{kind === "reset" ? "Password reset link" : "Invite"} emailed to {email}.</> : <>Email isn&apos;t set up here, so the {what} wasn&apos;t emailed. Send {email} this link yourself:</>}
       <div className="d-flex gap-8 items-center mt-8">
-        <input readOnly value={r.inviteUrl ?? ""} onFocus={(e) => e.target.select()} className="flex-1" aria-label="Invite link" />
+        <input readOnly value={r.inviteUrl ?? ""} onFocus={(e) => e.target.select()} className="flex-1" aria-label={kind === "reset" ? "Password reset link" : "Invite link"} />
         <button
           type="button"
           onClick={() => {
@@ -248,7 +261,7 @@ function InviteResultNotice({ email, r }: { email: string; r: InviteResult }) {
           {copied ? "Copied" : "Copy link"}
         </button>
       </div>
-      <div className="text-sm mt-4">Works once, until {r.expiresAt ? new Date(r.expiresAt).toLocaleDateString() : "it expires"}. Anyone with the link can set this account&apos;s password, so send it only to {email}.</div>
+      <div className="text-sm mt-4">Works once, until {r.expiresAt ? (kind === "reset" ? new Date(r.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : new Date(r.expiresAt).toLocaleDateString()) : "it expires"}. Anyone with the link can set this account&apos;s password, so send it only to {email}.</div>
     </div>
   );
 }

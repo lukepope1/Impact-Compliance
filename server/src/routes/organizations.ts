@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { recordAuditEvent } from "../lib/audit";
 import { requireRole } from "../middleware/auth";
-import { issueInvite } from "../lib/invites";
+import { issueInvite, issuePasswordReset } from "../lib/invites";
 
 const ADMIN_ROLES = ["impact_super_admin", "impact_compliance_manager"] as const;
 /** Organization types Impact can create here, and the roles their people can hold. */
@@ -236,4 +236,21 @@ organizationsRouter.post("/:organizationId/invites/:userId/resend", requireRole(
   const invite = await issueInvite(req, membership.user, membership.organization.legalName);
   await recordAuditEvent(req, { objectType: "user", objectId: membership.user.id, action: "resend_invite", afterData: { expiresAt: invite.expiresAt, emailStatus: invite.emailStatus } });
   res.json(invite);
+});
+
+/**
+ * Sends a password reset link to someone in this organization who has already set up their
+ * account. The link is returned to the admin as well, for when email isn't configured.
+ */
+organizationsRouter.post("/:organizationId/members/:userId/password-reset", requireRole(...ADMIN_ROLES), async (req, res) => {
+  const membership = await prisma.organizationMembership.findFirst({
+    where: { organizationId: req.params.organizationId, userId: req.params.userId },
+    include: { user: true },
+  });
+  if (!membership) return res.status(404).json({ error: "That person isn't in this organization" });
+  if (membership.user.status === "invited") return res.status(409).json({ error: "This person hasn't set a password yet. Resend their invite instead." });
+  if (membership.user.status !== "active") return res.status(409).json({ error: "This account is disabled" });
+  const r = await issuePasswordReset(req, membership.user, "admin");
+  await recordAuditEvent(req, { objectType: "user", objectId: membership.user.id, action: "password_reset_sent", afterData: { requestedBy: "admin", expiresAt: r.expiresAt, emailStatus: r.emailStatus } });
+  res.json(r);
 });

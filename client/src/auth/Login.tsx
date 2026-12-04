@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import type { AuthUser } from "../api/client";
 
@@ -75,6 +75,7 @@ export default function Login() {
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
         <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        <Link to="/forgot-password" className="text-sm">Forgot password?</Link>
       </form>
 
       <div className="card">

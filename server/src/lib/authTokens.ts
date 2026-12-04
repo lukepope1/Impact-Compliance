@@ -9,6 +9,8 @@ import jwt from "jsonwebtoken";
 export interface AccessTokenPayload {
   sub: string; // user id
   email: string;
+  /** Seconds since the epoch, set by jsonwebtoken when signing. */
+  iat?: number;
 }
 
 const JWT_SECRET = process.env.JWT_SECRET;

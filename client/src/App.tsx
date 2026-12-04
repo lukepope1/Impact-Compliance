@@ -46,6 +46,7 @@ import ComplianceDocuments from "./pages/compliance/ComplianceDocuments";
 import NotFound from "./pages/shared/NotFound";
 import Login from "./auth/Login";
 import AcceptInvite from "./auth/AcceptInvite";
+import { ForgotPassword, ResetPassword } from "./auth/PasswordReset";
 import Organizations from "./pages/impact/Organizations";
 
 export default function App() {
@@ -60,6 +61,8 @@ export default function App() {
         <Route path="/" element={<Navigate to="/impact/deals" replace />} />
         <Route path="/login" element={<Login />} />
         <Route path="/accept-invite" element={<AcceptInvite />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/notifications/preferences" element={<NotificationPreferences />} />
 
         <Route path="/impact" element={<ImpactLayout />}>

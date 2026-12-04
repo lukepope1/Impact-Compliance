@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import type { DealOrganizationAccess, RoleCode } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { verifyAccessToken } from "../lib/authTokens";
+import { sessionPredatesPasswordChange } from "../lib/invites";
 import type { AuthedMembership } from "../types/express";
 
 /**
@@ -31,6 +32,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   if (!user || user.status !== "active") {
     return res.status(401).json({ error: "Unknown or inactive user" });
+  }
+  if (sessionPredatesPasswordChange(payload.iat, user.passwordChangedAt)) {
+    return res.status(401).json({ error: "Your password was changed. Sign in again." });
   }
 
   req.user = {

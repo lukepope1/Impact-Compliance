@@ -4,7 +4,8 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { signAccessToken, verifyAccessToken } from "../lib/authTokens";
-import { findUsableInvite, MIN_PASSWORD_LENGTH } from "../lib/invites";
+import { findUsableInvite, issuePasswordReset, MIN_PASSWORD_LENGTH, sessionPredatesPasswordChange, setPasswordFromLink } from "../lib/invites";
+import { recordAuditEvent } from "../lib/audit";
 
 export const authRouter = Router();
 
@@ -90,6 +91,7 @@ authRouter.get("/me", async (req, res) => {
       include: { memberships: { where: { status: "active" }, include: { organization: true } } },
     });
     if (!user || user.status !== "active") return res.status(401).json({ error: "Not authenticated" });
+    if (sessionPredatesPasswordChange(payload.iat, user.passwordChangedAt)) return res.status(401).json({ error: "Your password was changed. Sign in again." });
 
     res.json({
       id: user.id,
@@ -128,10 +130,45 @@ authRouter.post("/accept-invite", loginLimiter, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters` });
   const invite = await findUsableInvite(parsed.data.token);
   if (!invite) return res.status(404).json({ error: "This invite link is invalid, expired or already used. Ask Impact Marketplace to send a new one." });
-  const passwordHash = await bcrypt.hash(parsed.data.password, 10);
-  await prisma.$transaction([
-    prisma.user.update({ where: { id: invite.userId }, data: { passwordHash, status: "active" } }),
-    prisma.userInvite.update({ where: { id: invite.id }, data: { usedAt: new Date() } }),
-  ]);
+  await setPasswordFromLink(invite.id, invite.userId, await bcrypt.hash(parsed.data.password, 10));
   res.json({ email: invite.user.email });
+});
+
+const forgotSchema = z.object({ email: z.string().trim().email() });
+const FORGOT_REPLY = { message: "If that email has an account, a link to reset the password is on its way. It works for one hour." };
+
+/**
+ * Self-service reset request. Always gives the same reply, whether or not the email has an
+ * account, so it can't be used to discover who is on the platform. The link goes only to the
+ * account's own inbox; it is never returned here.
+ */
+authRouter.post("/forgot-password", loginLimiter, async (req, res) => {
+  const parsed = forgotSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Enter a valid email address" });
+  const user = await prisma.user.findFirst({ where: { email: { equals: parsed.data.email, mode: "insensitive" } } });
+  if (user && user.status === "active" && user.passwordHash) {
+    const r = await issuePasswordReset(req, user, "self");
+    await recordAuditEvent(req, { objectType: "user", objectId: user.id, action: "password_reset_requested", afterData: { requestedBy: "self", expiresAt: r.expiresAt, emailStatus: r.emailStatus } });
+  }
+  res.json(FORGOT_REPLY);
+});
+
+const LINK_GONE = "This reset link is invalid, expired or already used. Ask for a new one from the sign-in page.";
+
+/** What the reset page shows. Says only whether the link works. */
+authRouter.get("/reset/:token", loginLimiter, async (req, res) => {
+  const link = await findUsableInvite(req.params.token, "password_reset");
+  if (!link) return res.status(404).json({ error: LINK_GONE });
+  res.json({ email: link.user.email, firstName: link.user.firstName, minPasswordLength: MIN_PASSWORD_LENGTH });
+});
+
+/** Sets a new password from a reset link. Signs the user out of every existing session. */
+authRouter.post("/reset-password", loginLimiter, async (req, res) => {
+  const parsed = acceptSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters` });
+  const link = await findUsableInvite(parsed.data.token, "password_reset");
+  if (!link) return res.status(404).json({ error: LINK_GONE });
+  await setPasswordFromLink(link.id, link.userId, await bcrypt.hash(parsed.data.password, 10));
+  await recordAuditEvent(req, { objectType: "user", objectId: link.userId, action: "password_reset_completed", afterData: { linkId: link.id } });
+  res.json({ email: link.user.email });
 });
