@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import { buildXlsx, type XlsxSheet } from "./xlsx";
 import { TLR_CATALOG, type TlrFieldSpec } from "./tlrFieldCatalog";
+import { buildTlrXml, type XmlRecord } from "./tlrXml";
 import { PROJECT_NUMBER_FIELD, DERIVED_FROM_PROJECT_NUMBER, DERIVED_FROM_MULTI_CDE_PROJECT_NUMBER, TLR_OBJECT_SCOPE } from "./tlrScope";
 
 /**
@@ -17,15 +18,12 @@ import { PROJECT_NUMBER_FIELD, DERIVED_FROM_PROJECT_NUMBER, DERIVED_FROM_MULTI_C
  * formatValue() below so that confirmation is a one-place change.
  */
 
-// Mirrors the sample exactly — AMIS writes dates as Java's Date.toString(). Emitting the
-// same text is the most defensible default when the sample is the only ground truth, but
-// it is also the single likeliest thing to need changing after a real upload test.
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
+// MM/DD/YYYY, as the CDFI Fund's NMTC upload templates specify for every DATE column
+// (server/reference/amis-nmtc-templates). AMIS's own downloads write Java Date text
+// ("Thu Mar 17 00:00:00 GMT 2022"); that is its output format, not what it asks for on upload.
 function formatAmisDate(d: Date) {
   const p = (n: number) => String(n).padStart(2, "0");
-  return `${DAYS[d.getUTCDay()]} ${MONTHS[d.getUTCMonth()]} ${p(d.getUTCDate())} 00:00:00 GMT ${d.getUTCFullYear()}`;
+  return `${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())}/${d.getUTCFullYear()}`;
 }
 
 /**
@@ -63,6 +61,10 @@ export interface TlrExportResult {
   cells: { amisObject: string; amisFieldName: string; fieldCode: string; value: string }[];
   projectNumber: string | null;
   blockers: string[];
+  /** The same data as one XML Transmission for the NMTC TLR upload schema. */
+  xml: Buffer;
+  /** Why the XML would fail the schema (missing required values, values that aren't AMIS options, too long). */
+  xmlIssues: string[];
 }
 
 export async function buildTlrExport(dealId: string, year: number): Promise<TlrExportResult> {
@@ -117,9 +119,14 @@ export async function buildTlrExport(dealId: string, year: number): Promise<TlrE
     return stored.get(key(field.fieldCode, qliciId)) ?? null;
   }
 
+  const xmlRecords: Record<string, XmlRecord[]> = {};
   function rowFor(fields: TlrFieldSpec[], amisObject: string, qliciId: string | null) {
+    const raw = new Map<string, unknown>();
+    (xmlRecords[amisObject] ??= []).push({ qliciId, values: raw });
     return fields.map((f) => {
-      const out = formatValue(f, resolve(f, qliciId));
+      const value = resolve(f, qliciId);
+      raw.set(f.amisFieldName, value);
+      const out = formatValue(f, value);
       if (out !== null) {
         cells.push({ amisObject, amisFieldName: f.amisFieldName, fieldCode: f.fieldCode, value: String(out) });
       }
@@ -144,9 +151,11 @@ export async function buildTlrExport(dealId: string, year: number): Promise<TlrE
           .map((q) => [q.id, stored.get(key("tlr_note.originator_transaction_id", q.id))] as const)
           .filter((e): e is readonly [string, string] => typeof e[1] === "string" && e[1] !== "")
       );
-      rows = disbursements.map((d) =>
-        fields.map((f) => {
-          const out = ((): string | number | null => {
+      rows = disbursements.map((d) => {
+        const raw = new Map<string, unknown>();
+        (xmlRecords[object.amisObject] ??= []).push({ qliciId: d.qliciId, values: raw });
+        return fields.map((f) => {
+          const value = ((): unknown => {
           switch (f.amisFieldName) {
             case "Originator Transaction ID":
               // This is the note's id, and it is what joins the two sheets, so it is read
@@ -159,11 +168,11 @@ export async function buildTlrExport(dealId: string, year: number): Promise<TlrE
             case "QEI Name":
               return d.qeiName;
             case "Disbursement Date":
-              return d.disbursementDate ? formatAmisDate(d.disbursementDate) : null;
+              return d.disbursementDate;
             case "Source Amount":
               return d.sourceAmount === null ? null : Number(d.sourceAmount);
             case "Revolving Loan":
-              return formatBoolean(d.isRevolving, f.observed);
+              return d.isRevolving;
             case "AMIS Number":
               // The Allocation's AMIS Number, reported only for an RQI draw (guidance p.133).
               return d.sourceType === "rqi" ? d.amisNumber : null;
@@ -176,12 +185,18 @@ export async function buildTlrExport(dealId: string, year: number): Promise<TlrE
               return null;
           }
           })();
+          raw.set(f.amisFieldName, value);
+          const out: string | number | null =
+            value === null || value === undefined ? null
+            : value instanceof Date ? formatAmisDate(value)
+            : typeof value === "boolean" ? formatBoolean(value, f.observed)
+            : (value as string | number);
           if (out !== null) {
             cells.push({ amisObject: object.amisObject, amisFieldName: f.amisFieldName, fieldCode: f.fieldCode, value: String(out) });
           }
           return out;
-        })
-      );
+        });
+      });
     } else if (TLR_OBJECT_SCOPE[object.amisObject] === "qlici") {
       rows = qlicis.map((q) => rowFor(fields, object.amisObject, q.id));
     } else {
@@ -200,5 +215,6 @@ export async function buildTlrExport(dealId: string, year: number): Promise<TlrE
   if (!projectNumber) blockers.push("Project Number is required — it joins the project, address and note sheets.");
   if (qlicis.length === 0) blockers.push("This deal has no QLICIs, so the note sheet would be empty.");
 
-  return { buffer: buildXlsx(sheets), sheetRows, cells, projectNumber, blockers };
+  const xml = buildTlrXml(xmlRecords);
+  return { buffer: buildXlsx(sheets), sheetRows, cells, projectNumber, blockers, xml: xml.buffer, xmlIssues: xml.issues };
 }

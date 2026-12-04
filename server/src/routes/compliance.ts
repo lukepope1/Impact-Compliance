@@ -118,7 +118,7 @@ complianceRouter.get("/projects", async (req, res) => {
       select: { dealId: true, severity: true, title: true },
     }),
     prisma.exportBatch.findMany({
-      where: { dealId: { in: dealIds }, exportType: "amis_tlr_xlsx", reportingPeriodEnd: yearEnd },
+      where: { dealId: { in: dealIds }, exportType: { in: ["amis_tlr_xlsx", "amis_xml"] }, reportingPeriodEnd: yearEnd },
       select: { dealId: true },
     }),
     prisma.structuredValue.findMany({
@@ -441,13 +441,13 @@ complianceRouter.get("/amis", async (req, res) => {
     validateTlr(dealIds, year),
     prisma.structuredValue.groupBy({ by: ["dealId"], where: { dealId: { in: dealIds }, reportingPeriodEnd: yearEnd }, _count: true }),
     prisma.exportBatch.findMany({
-      where: { dealId: { in: dealIds }, exportType: "amis_tlr_xlsx", reportingPeriodEnd: yearEnd },
+      where: { dealId: { in: dealIds }, exportType: { in: ["amis_tlr_xlsx", "amis_xml"] }, reportingPeriodEnd: yearEnd },
       orderBy: { generatedAt: "desc" },
       select: { id: true, dealId: true, fileName: true, generatedAt: true, status: true },
     }),
     prisma.exportBatch.groupBy({
       by: ["reportingPeriodEnd"],
-      where: { dealId: { in: dealIds }, exportType: "amis_tlr_xlsx", reportingPeriodEnd: { lt: yearEnd } },
+      where: { dealId: { in: dealIds }, exportType: { in: ["amis_tlr_xlsx", "amis_xml"] }, reportingPeriodEnd: { lt: yearEnd } },
       _count: true,
     }),
     carriedFromPrior(dealIds, year),

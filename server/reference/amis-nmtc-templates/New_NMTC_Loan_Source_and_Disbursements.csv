@@ -1,0 +1,4 @@
+Field Label,Originator Transaction ID,Revolving Loan,Record Type of New Record,Disbursement Date,QEI Name,AMIS Number,Source Amount,
+Type,STRING,PICKLIST,STRING,DATE (MM/DD/YYYY),STRING,STRING,"NUMBER (16,2)",
+Options,,Yes; No,,,,,,
+Help Text,,Report if the QLICI is part of a revolving loan fund.,,Report the Disbursement date.,,,"Represents the portion of the QEI used to fund the associated disbursements. Report QEI that sourced (funded) the disbursement for each loan source. If RQI is selected, report the allocation that contains the RQI that funded the disbursement.",

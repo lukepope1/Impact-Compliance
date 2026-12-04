@@ -1445,9 +1445,9 @@ export const api = {
   withdrawTlrSignOff: (dealId: string, year: number) =>
     request<{ ok: true }>(`/deals/${dealId}/tlr/signoff/${year}`, { method: "DELETE" }),
   listTlrExports: (dealId: string) => request<ExportBatchRow[]>(`/deals/${dealId}/tlr/exports`),
-  generateTlrExport: (dealId: string, year: number) =>
+  generateTlrExport: (dealId: string, year: number, format: "xlsx" | "xml" = "xlsx") =>
     request<ExportBatchRow & { sheetRows: Record<string, number>; cells: number }>(
-      `/deals/${dealId}/tlr/exports/${year}`,
+      `/deals/${dealId}/tlr/exports/${year}${format === "xml" ? "?format=xml" : ""}`,
       { method: "POST" }
     ),
   downloadTlrExport: (dealId: string, exportId: string, fileName: string) =>

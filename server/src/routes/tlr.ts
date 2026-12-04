@@ -365,10 +365,14 @@ tlrRouter.post("/exports/:year", requireRoleOnDealOrg(...WRITE_ROLES), async (re
   if (!parsedYear.success) return res.status(400).json({ error: "Invalid year" });
   const year = parsedYear.data;
   const dealId = req.params.dealId;
+  // ?format=xml: one Transmission for the CDFI Fund's NMTC TLR upload schema, checked
+  // against it field by field. Otherwise the four-sheet workbook.
+  const format = req.query.format === "xml" ? "xml" : "xlsx";
 
   const built = await buildTlrExport(dealId, year);
-  if (built.blockers.length > 0) {
-    return res.status(422).json({ error: "Export blocked", blockers: built.blockers });
+  const blockers = [...built.blockers, ...(format === "xml" ? built.xmlIssues.filter((i) => !(built.projectNumber === null && i.startsWith("Project · Project Number:"))) : [])];
+  if (blockers.length > 0) {
+    return res.status(422).json({ error: "Export blocked", blockers });
   }
   // The workbook is only generated from data a compliance officer has approved as it stands.
   const signOff = await signOffStatus(dealId, year, built);
@@ -388,10 +392,11 @@ tlrRouter.post("/exports/:year", requireRoleOnDealOrg(...WRITE_ROLES), async (re
   });
   if (!mappingVersion) return res.status(500).json({ error: "TLR mapping version is not seeded" });
 
-  const checksum = crypto.createHash("sha256").update(built.buffer).digest("hex");
-  const fileName = `TLR_${year}_${built.projectNumber ?? "project"}_${Date.now()}.xlsx`;
+  const fileBuffer = format === "xml" ? built.xml : built.buffer;
+  const checksum = crypto.createHash("sha256").update(fileBuffer).digest("hex");
+  const fileName = `TLR_${year}_${built.projectNumber ?? "project"}_${Date.now()}.${format}`;
   const key = `tlr-exports/${dealId}/${fileName}`;
-  await storage.put(EVIDENCE_BUCKET, key, built.buffer);
+  await storage.put(EVIDENCE_BUCKET, key, fileBuffer);
 
   // Lineage rows join through amis_field_mappings, so only cells with a mapping for this
   // version can be traced. They all should be — the same catalog produced both.
@@ -407,7 +412,7 @@ tlrRouter.post("/exports/:year", requireRoleOnDealOrg(...WRITE_ROLES), async (re
         dealId,
         mappingVersionId: mappingVersion.id,
         reportingPeriodEnd: new Date(Date.UTC(year, 11, 31)),
-        exportType: "amis_tlr_xlsx",
+        exportType: format === "xml" ? "amis_xml" : "amis_tlr_xlsx",
         status: "ready",
         s3Bucket: EVIDENCE_BUCKET,
         s3ObjectKey: key,
@@ -437,7 +442,7 @@ tlrRouter.post("/exports/:year", requireRoleOnDealOrg(...WRITE_ROLES), async (re
     dealId,
     objectType: "export_batch",
     objectId: batch.id,
-    action: "generate_amis_tlr_xlsx",
+    action: format === "xml" ? "generate_amis_tlr_xml" : "generate_amis_tlr_xlsx",
     afterData: { fileName, year, sheetRows: built.sheetRows, cells: built.cells.length },
   });
 
@@ -619,7 +624,7 @@ tlrRouter.put("/amis-ids/:year", requireRoleOnDealOrg(...WRITE_ROLES), async (re
 
 tlrRouter.get("/exports", requireDealAccess, async (req, res) => {
   const exports = await prisma.exportBatch.findMany({
-    where: { dealId: req.params.dealId, exportType: "amis_tlr_xlsx" },
+    where: { dealId: req.params.dealId, exportType: { in: ["amis_tlr_xlsx", "amis_xml"] } },
     orderBy: { generatedAt: "desc" },
   });
   res.json(exports);
@@ -627,7 +632,7 @@ tlrRouter.get("/exports", requireDealAccess, async (req, res) => {
 
 tlrRouter.get("/exports/:exportId/download", requireDealAccess, async (req, res) => {
   const batch = await prisma.exportBatch.findFirst({
-    where: { id: req.params.exportId, dealId: req.params.dealId, exportType: "amis_tlr_xlsx" },
+    where: { id: req.params.exportId, dealId: req.params.dealId, exportType: { in: ["amis_tlr_xlsx", "amis_xml"] } },
   });
   if (!batch || !batch.s3ObjectKey) return res.status(404).json({ error: "Export not found" });
 
@@ -635,7 +640,7 @@ tlrRouter.get("/exports/:exportId/download", requireDealAccess, async (req, res)
   if (batch.status === "ready") {
     await prisma.exportBatch.update({ where: { id: batch.id }, data: { status: "downloaded" } });
   }
-  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.setHeader("Content-Type", batch.exportType === "amis_xml" ? "application/xml" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   res.setHeader("Content-Disposition", `attachment; filename="${batch.fileName}"`);
   res.send(data);
 });

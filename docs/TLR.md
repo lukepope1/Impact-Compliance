@@ -246,169 +246,47 @@ Deliberate behaviour:
 - The workbook is written by `server/src/lib/xlsx.ts`, a small purpose-built writer
   (strings and numbers only, no styles or formulas). Its output has been opened in Excel.
 
-### Open item: date format on upload
+### Dates
 
-Dates are written exactly as they appear in the source workbook:
-`Thu Mar 17 00:00:00 GMT 2022`. That workbook is a **download** from AMIS, so this is
-evidence of AMIS's output format, not proof of what it accepts on upload. **It has not
-been tested against a real AMIS import.** All formatting is isolated in `formatValue()` and
-`formatAmisDate()`, so a correction is a one-place change. Test one real upload before
-relying on this.
+Dates are written `MM/DD/YYYY`, the format the CDFI Fund’s NMTC upload templates give for
+every DATE column. (AMIS’s own downloads write Java Date text, `Thu Mar 17 00:00:00 GMT 2022`;
+that is its output format, and `tlrAmisResults.ts` still reads it when importing AMIS’s results.)
 
-## The entry screen
+## Official upload templates and the XML export
 
-`client/src/pages/shared/TlrEditor.tsx`. Routes: `/impact/deals/:dealId/tlr` and
-`/cde/deals/:dealId/tlr`, with `?year=`.
+`server/reference/amis-nmtc-templates/` holds the CDFI Fund’s NMTC TLR upload templates as
+published: the four “New” CSV templates (project, note, address, loan source and
+disbursements), the two “Update” templates, and `NMTC_TLR_Xml_Schema.xsd`. The CDFI Program
+templates were left out; the platform is NMTC only.
 
-- The form is rendered from the catalog returned by `GET /tlr`. No field is listed in the
-  client.
-- Unsaved edits are tracked by comparing the draft with what the server last returned.
-  One **Save** writes every unsaved change on the page, whichever tab it was made on.
-- Leaving with unsaved edits (another tab, another screen, a different year) is held by
-  `useBlocker` with save / discard / keep-editing. This is why `main.tsx` uses a data
-  router (`createBrowserRouter`): `useBlocker` does not exist under `<BrowserRouter>`.
-- The reporting year comes from `useReportingYear()` in `ReportingYear.tsx`, shared with
-  AMIS Readiness and the Multi-CDE Snapshot, and is carried across the deal's tabs.
+**How the catalog compares.** Every catalog field maps to the templates except three that
+aren’t part of an upload: AMIS’s own `Result` column (on three objects) and `Sub-CDE` on
+notes. The schema’s one extra attribute, `AMISAddressID`, is optional and assigned by AMIS.
+`schemaCoverage()` in `server/src/lib/amisNmtcSchema.ts` reports this.
 
-## Relationship to the older "golden fields"
+**XML export.** `POST /deals/:dealId/tlr/exports/:year?format=xml` (the “Generate AMIS XML”
+button in the AMIS center) writes one `Transmission`: the project, its notes with their
+disbursements, and its address (`server/src/lib/tlrXml.ts`). Before writing, every value is
+checked against the schema, which is read from the XSD at start-up (`amisNmtcSchema.ts`):
 
-`server/src/lib/goldenFields.ts` still powers the 13-field **AMIS readiness** check and the
-Multi-CDE snapshot. It is a readiness summary, not a filing, and is a different field set
-from the TLR. The CSV it used to export has been removed. Only the download route for old
-CSV batches remains, in `routes/amis.ts`.
+- required attributes present;
+- picklist values are AMIS options, written in the schema’s own spelling (`YES` here,
+  `Yes` there; Don’t Know becomes `DK` where that is the option);
+- numbers fit the schema’s digits and decimal places; dates are `YYYY-MM-DD`;
+- text fits the maximum length.
 
-## Carried from last year
+Anything that fails is a blocker, listed by object and field, so a file is only produced if
+it would pass. The same sign-off rule as the workbook applies. Each file is an
+`ExportBatch` with `exportType = amis_xml` and the same lineage rows.
 
-The AMIS Reporting tab's "Carried from FY…" card checks what must carry over from last
-year's TLR so AMIS updates its existing records instead of creating new ones. Code:
-`server/src/lib/tlrCarried.ts`, returned as `carried` by `GET /api/compliance/amis`.
+Tested: a fully populated set of records validates against the XSD with no errors (.NET
+`XmlReader` schema validation), and on a sparse demo deal the validator’s 45 errors are
+exactly the 45 missing required fields the app lists. **Not yet tested by uploading to AMIS.**
 
-Only projects and notes with TLR values saved for the prior year are counted.
-- **AMIS Project IDs matched:** this year's Project Number equals last year's.
-- **AMIS note IDs on file:** each note has its AMIS record number (from "Record AMIS IDs").
-- **Originator Transaction IDs unchanged:** compared on the value the export writes (the
-  entered id, or else the QLICI code). If none is entered yet and the QLICI code would differ
-  from last year, that's listed separately.
-- **Actual jobs already reported:** projects with an actual-jobs figure last year. A different
-  figure this year is listed, since AMIS doesn't allow those to be edited once reported.
-
-A value not entered yet this year is shown as "not entered", not as a mismatch. These are
-shown on the card only; they don't block sign-off or export.
-
-## Field rules from the TLR guidance
-
-Each field's rules come from Part II of the CDFI Fund's *NMTC TLR Reporting Instructions for AMIS* (May 2026, updated June 2026). `server/src/lib/tlrGuidance.ts` is generated from that PDF, with a page number for every field:
-
-    pdftotext -layout NMTCAllocateeTLRGuidance_May2026_Updated_June2026.pdf guide.txt
-    node server/scripts/generate-tlr-guidance.mjs guide.txt
-
-Fields are matched to the catalog by AMIS object and column letter. All 194 match. `server/src/lib/tlrGuidanceRules.ts` applies the rules.
-
-**Errors.** Each stored value is checked against these rules, and any problem blocks sign-off:
-- A value that isn't in a picklist. This applies only to the 25 lists the PDF lays out cleanly (`optionsCertain`); the other lists are shown as hints only.
-- Text longer than the stated character limit.
-- A wrong number format: "up to eight digits", numeric text, too many decimals, or outside a stated range.
-- NA or Don't Know on a field that doesn't allow it.
-
-**Warnings.** These appear once a deal has any TLR value:
-- Mandatory fields that are blank, grouped per sheet and per note.
-- Conditionally required fields that are blank, when their condition is met. The condition must be a plain "<field> = <values>" clause, or several joined by "and". 87 of the 102 conditional fields work this way (see Date-based rules).
-  - The condition may name a field on the other sheet. A note-field clause is met if any note on the deal meets it.
-
-**NA and Don't Know.** 22 YES/NO fields also allow NA, and one allows Don't Know. These answers are stored as text so they're never read as NO, and they're exported exactly as written.
-
-**Shown on the form, not checked.** These stay as the guidance's own words under each field ("Guidance p.N", with a link to that page):
-- conditions involving dates (the comparison symbol is lost in the PDF text);
-- conditions with "not";
-- Multi-CDE conditions;
-- "one or more notes";
-- the guidance's own typos, such as RERHCO.
-
-**Field types.** Where the sample workbook led the catalog to the wrong type, the type the guidance states wins. That fix lives in `TYPE_FROM_GUIDANCE` in `generate-tlr-catalog.mjs`, so a regeneration keeps it:
-- eight YES/NO(/NA) fields are boolean;
-- Quantify Environmental Restoration/Sustainability Outcome is decimal.
-
-"Numeric" identifiers stay text so leading zeros survive. These are ZIP, ZIP+4, FIPS, TIN, NAICS, CDE certification number and the project numbers. They are checked as digits only, except the note sheet's Project Number, which is AMIS's "TLRP-…" ID. Fiscal Year is a four-digit year ("Date Format yyyy", p.73).
-
-**Date-based rules.** The guidance has to be extracted with `pdftotext -enc UTF-8`: the default encoding drops the ≥ in "Date Originated ≥ 10/01/2023" (and the ≤ and ≠ elsewhere). The generator turns ligatures and curly quotes back into plain text.
-- **Date conditions.** "Date Originated > / ≥ / is after <date>" and "<field> is not NA" are now checked, and so is "Mandatory field for TLR Notes originated on or after 10/01/2023" (the fee and ownership fields). A project field's condition on Date Originated is met if any note on the deal meets it. In all, 87 of the 102 conditional fields are checked, plus 15 fields that are required by origination date.
-- **36 months from origination.** Actual jobs and the 2023 outcome measures are reported "within 36 months of origination". The clock starts at the deal's earliest Date Originated. Blank and past the deadline at the reporting year end is an error. Due before next year's year end is a warning. Otherwise these fields stay quiet, even when their condition is met.
-- **Other date rules.** Date Originated must be before today (p.51). Located in a Hot Zone must be NO or NA for a note originated after 12/31/2012 (p.119).
-- **Not checked.** "Date Business Established must be >= Date Originated" (p.80) reads backwards: a business would normally exist before its loan. It's left as guidance text until confirmed.
-
-`GET /api/deals/:dealId/tlr/issues/:year` returns a deal's issues. The workspace response carries `guidance` on each field and `guidanceSource`.
-
-## Prefill from the Community Benefits Report
-
-The TLR editor offers figures the QALICB has already given in its Community Benefits Report (CBR) for the same calendar year (`server/src/lib/tlrCbrPrefill.ts`). The CBR is Impact's own format, not a CDFI Fund one. So a figure is only offered where it meets the TLR field's definition in the guidance. Anything else stays blank rather than being approximated.
-
-| TLR field | From the CBR | Guidance |
-|---|---|---|
-| Annual Gross Revenue (Reporting Period), Col AF | Project profile: annual gross revenue | "most recent 12-month period" |
-| Estimated Annual Net Operating Income | Project profile: annual net operating income | "annual revenue less operating costs" |
-| Actual FTE Jobs – Financed Businesses | FTEs of the QALICB's created and retained jobs | "permanent FTE jobs created or retained" |
-| Actual FTE Construction Jobs | FTEs of construction jobs | "FTE construction jobs created" |
-| Number of People Served by Community Goods or Services | People served, only when the CBR lists one service | "people served annually" |
-
-Left out on purpose:
-- **Annual Gross Revenue (Loan/Investment), Col AE.** It's at origination, not the CBR year.
-- **Actual FTE Jobs – Tenant Businesses.** The CBR records tenant headcounts, not FTEs.
-- **People served when the CBR lists several services.** One person can use more than one service, so the figures can't be added. The editor shows them for reference only.
-- **Employers on CBR jobs.** The CBR job form doesn't record an employer, so every CBR job counts as the QALICB's own.
-
-**How it works:**
-- The editor shows a banner with the CBR's status, and a **Fill from CBR** button that fills the blank project fields.
-- Each mapped field also shows the CBR figure with a **Use** link. Where a saved value differs from the CBR, it says "The CBR says …".
-- Nothing is written until the CDE presses Save.
-- A value saved from a suggestion is stored with `entry_method = import` and `value_json = {source: "cbr", cbrPeriodId}`. It shows a **From CBR** tag. The server only keeps that mark if the number still equals the CBR figure; otherwise it's an ordinary entry.
-- The Actual Jobs fields carry a reminder that AMIS won't let them change once entered.
-
-## Loan Status ACTIVE END
-
-The guidance defines ACTIVE END as "Active but the financial note has reached the end of its seven-year compliance reporting period" (p.50). AMIS has no validation for it, so the platform checks it itself, as warnings:
-
-- A note reported ACTIVE whose compliance period ended by December 31 of the TLR year should be ACTIVE END.
-- A note reported ACTIVE END whose period hasn't ended yet should be ACTIVE.
-
-The period end is seven years after the QEI of the Sub-CDE that made the note. The note is tied to the Sub-CDE through its CDE participation. If that Sub-CDE has more than one QEI, the latest one counts. Notes with no linked QEI aren't checked. "ACTIVE END" and `ACTIVEEND` are treated as the same code.
-
-## Multi-CDE checks
-
-A Multi-CDE Project is one project financed by several Allocatees. One Lead CDE creates the Multi-CDE Project record in AMIS, and AMIS assigns its number. Each participant then:
-- links its TLR Project to that number;
-- links its TLR Address to a Multi-CDE Address.
-
-Once a TLR Project is linked, AMIS **replaces the TLR's key outcome fields** with the Lead's figures for the whole project. Those fields are Total Project Cost (and its public and private parts), jobs, square footage, housing units, community facility capacity, NAICS and Business Description – Primary. See TLR guidance pp.35–43 and the Multi-CDE Reporting Guidance (September 2024).
-
-The platform can't see the AMIS record, so `server/src/lib/tlrMultiCde.ts` checks the set-up it does hold. These results appear under the **Multi-CDE** validation family.
-
-| Check | Level |
-|---|---|
-| More than one CDE participates, but the deal isn't marked Multi-CDE. | warning |
-| The deal is marked Multi-CDE, but it has one CDE or none. | warning |
-| No Lead CDE is chosen (p.35). | warning |
-| No Multi-CDE Project Number (pp.36–41). | error once the TLR is started; warning before that |
-| No Multi-CDE Address linked (pp.42–43). | warning |
-| The TLR is started on a Multi-CDE deal: a reminder that AMIS will overwrite the key outcomes, so enter totals for the whole project that match the Lead's record (p.42). | warning |
-
-On Multi-CDE deals, the entry form marks each key outcome field.
-
-### Cross-field rules (every deal)
-
-These rules are in the same file and are stated for both TLR Projects and Multi-CDE Projects:
-- **Total Project Cost (p.76).** It must be at least each of the following:
-  - Public Sources;
-  - Private Investment;
-  - Other CDEs plus the notes' Original Loan/Investment Amounts;
-  - the sum of all four.
-- **Housing units (p.99).** Housing Units must be at least Affordable Housing Units, for Sale and for Rental.
-- **Jobs (pp.90–93).** Enter either all three Projected Jobs fields or all three Actual Jobs fields. This is a warning.
-- **Projected jobs (pp.90–91).** They can't change after the first year they're reported. This is a prior-year error.
-
-**Not checked:**
-- the 36-month deadline for Actual Jobs, since it depends on dates;
-- the Key Outcomes Complete checkbox, which lives only in AMIS;
-- the Collaborative Approach, which AMIS no longer supports.
+**The published XSD has a defect.** `JobQualityMeasure` and `JobAccessibilityMeasure` each
+have an `<xs:restriction>` with no base type, so strict validators refuse to load the schema.
+Validating needs a copy with `base="xs:string"` added to those two. The copy in the
+reference folder is left exactly as published.
 
 ## Known gaps
 

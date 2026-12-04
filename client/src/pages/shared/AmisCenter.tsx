@@ -56,15 +56,19 @@ export default function AmisCenter({ portal }: { portal: "impact" | "cde" }) {
    * fields, which was a readiness summary rather than a filing and looked nothing like a
    * real TLR. The generator built from the certification workbook replaces it.
    */
-  async function generateExport() {
+  async function generateExport(format: "xlsx" | "xml" = "xlsx") {
     if (!dealId) return;
     setBusy(true);
     setError(null);
     setBlockers([]);
     setGenerated(null);
     try {
-      const created = await api.generateTlrExport(dealId, year);
-      setGenerated(`Generated ${created.fileName} — ${created.cells} values across 4 sheets.`);
+      const created = await api.generateTlrExport(dealId, year, format);
+      setGenerated(
+        format === "xml"
+          ? `Generated ${created.fileName}: ${created.cells} values, checked against the CDFI Fund's NMTC TLR upload schema.`
+          : `Generated ${created.fileName} — ${created.cells} values across 4 sheets.`
+      );
       refresh();
     } catch (e) {
       // Blockers name exactly what to fix, so they are shown beside the button rather than
@@ -82,7 +86,7 @@ export default function AmisCenter({ portal }: { portal: "impact" | "cde" }) {
   async function download(exportId: string, fileName: string, exportType: string) {
     if (!dealId) return;
     try {
-      if (exportType === "amis_tlr_xlsx") await api.downloadTlrExport(dealId, exportId, fileName);
+      if (exportType === "amis_tlr_xlsx" || exportType === "amis_xml") await api.downloadTlrExport(dealId, exportId, fileName);
       else await api.downloadAmisExport(dealId, exportId, fileName);
     } catch (e) {
       setError(String((e as Error).message ?? e));
@@ -156,8 +160,11 @@ export default function AmisCenter({ portal }: { portal: "impact" | "cde" }) {
             different set from the TLR's 205, so a deal could have a complete TLR and still
             find this greyed out — which reads as the button being broken rather than as a
             refusal. The server states the TLR's own requirements, and they are shown below. */}
-        <button onClick={generateExport} disabled={busy}>
+        <button onClick={() => generateExport()} disabled={busy}>
           {busy ? "Generating…" : `Generate ${year} TLR workbook`}
+        </button>
+        <button className="btn-secondary ml-8" onClick={() => generateExport("xml")} disabled={busy} title="One XML file for AMIS's file upload, checked against the CDFI Fund's NMTC TLR schema. Every value AMIS requires must be filled in.">
+          {`Generate ${year} AMIS XML`}
         </button>
         {missingCount > 0 && (
           <span className="muted text-sm ml-8">
@@ -191,7 +198,7 @@ export default function AmisCenter({ portal }: { portal: "impact" | "cde" }) {
             {exports?.map((e) => (
               <tr key={e.id}>
                 <td>{new Date(e.generatedAt).toLocaleString()}</td>
-                <td>{e.exportType === "amis_tlr_xlsx" ? "TLR workbook (.xlsx)" : humanize(e.exportType)}</td>
+                <td>{e.exportType === "amis_tlr_xlsx" ? "TLR workbook (.xlsx)" : e.exportType === "amis_xml" ? "TLR upload (.xml)" : humanize(e.exportType)}</td>
                 <td>{humanize(e.status)}</td>
                 <td>{e.fileName && <button onClick={() => download(e.id, e.fileName!, e.exportType)}>Download</button>}</td>
               </tr>
