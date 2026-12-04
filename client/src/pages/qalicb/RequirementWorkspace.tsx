@@ -211,7 +211,18 @@ export default function RequirementWorkspace() {
         </div>
       )}
 
-      {!isLocked && (
+      {def.evidenceSchema?.questionsPage && (
+        <div className="card">
+          <h2 className="mt-0">Answered on the Reporting Questions page</h2>
+          <p>
+            This task has no upload. Answer the questions your CDE needs for its {instance.reportingPeriodEnd ? new Date(instance.reportingPeriodEnd).getUTCFullYear() : ""} reports, then send
+            them from that page.
+          </p>
+          <Link to={`/qalicb/questions?deal=${dealId}&year=${instance.reportingPeriodEnd ? new Date(instance.reportingPeriodEnd).getUTCFullYear() : ""}`}>Go to Reporting Questions</Link>
+        </div>
+      )}
+
+      {!isLocked && !def.evidenceSchema?.questionsPage && (
         <form className="card d-flex gap-8 items-center" onSubmit={uploadEvidence}>
           <input type="file" ref={fileInput} required />
           <button type="submit" disabled={busy}>{busy ? "Uploading…" : "Upload evidence"}</button>

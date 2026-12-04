@@ -115,6 +115,8 @@ export default function RequirementBuilder() {
 
       {error && <div className="alert alert-error">{error}</div>}
 
+      <QuestionsTaskCard dealId={dealId!} hasIt={defs.some((d) => d.requirementCode === "QALICB_REPORTING_QUESTIONS" && d.status === "published")} onAdded={refresh} />
+
       <div className="card">
         <h2>New requirement (draft)</h2>
         <form onSubmit={createDraft} className="d-grid cols-2 gap-12">
@@ -205,5 +207,55 @@ export default function RequirementBuilder() {
 
       {defs.length === 0 && <p className="empty-state">No requirements configured yet.</p>}
     </main>
+  );
+}
+
+/**
+ * The standard yearly task that reminds the QALICB to answer its Reporting Questions, which
+ * feed the CDE's TLR and QEI Closeout Report. Added once per deal, published and generated
+ * in one step.
+ */
+function QuestionsTaskCard({ dealId, hasIt, onAdded }: { dealId: string; hasIt: boolean; onAdded: () => void }) {
+  const [days, setDays] = useState("90");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function add() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.addQalicbQuestionsTask(dealId, Number(days));
+      setMessage(r.alreadyExisted ? `Already on this deal. ${r.created} new yearly tasks created.` : `Added. ${r.created} yearly tasks created.`);
+      onAdded();
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="card">
+      <h2>Standard task: QALICB reporting questions</h2>
+      <p className="text-sm muted">
+        A yearly task asking the QALICB to answer the facts only the business knows for the CDE&apos;s TLR and QEI Closeout Report, on the QALICB portal&apos;s Reporting
+        Questions page. Set the due date early enough for the CDE to review the answers before its TLR is due (180 days after the allocatee&apos;s fiscal year end,
+        TLR guidance p.8).
+      </p>
+      {error && <div className="alert alert-error">{error}</div>}
+      {message && <div className="alert alert-success">{message}</div>}
+      {hasIt ? (
+        <p className="text-sm m-0">This deal has the task. Its yearly instances are under Deadlines.</p>
+      ) : (
+        <div className="d-flex gap-8 items-baseline flex-wrap">
+          <label>
+            Due (days after each year end)
+            <input type="number" min={1} max={179} value={days} onChange={(e) => setDays(e.target.value)} />
+          </label>
+          <button type="button" onClick={add} disabled={busy || !(Number(days) >= 1 && Number(days) <= 179)}>
+            {busy ? "Adding…" : "Add task"}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

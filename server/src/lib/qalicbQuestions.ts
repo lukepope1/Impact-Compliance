@@ -130,3 +130,41 @@ export function normaliseFact(q: QalicbQuestion, raw: unknown): { value: unknown
   if (q.kind === "integer" && !Number.isInteger(n)) return { error: `${q.label}: give a whole number` };
   return { value: n };
 }
+
+/**
+ * The compliance task that reminds the QALICB to answer these questions each year. A
+ * standard annual requirement, added to a deal from the requirement builder, due a set
+ * number of days after each calendar year ends so the CDE has time to review the answers
+ * before its TLR is due (Final Certification, 180 days after the allocatee's fiscal year
+ * end: TLR guidance p.8). The QALICB completes it from the questions page.
+ */
+export const QUESTIONS_TASK_CODE = "QALICB_REPORTING_QUESTIONS";
+export const QUESTIONS_TASK_DEFAULT_DAYS = 90;
+export const QUESTIONS_TASK_TITLE = "Answer reporting questions for the CDE's TLR";
+
+export async function ensureQuestionsTask(dealId: string, userId: string, dueDays: number) {
+  const existing = await prisma.requirementDefinition.findFirst({
+    where: { dealId, requirementCode: QUESTIONS_TASK_CODE, status: "published" },
+    orderBy: { version: "desc" },
+  });
+  if (existing) return { def: existing, created: false };
+  const latest = await prisma.requirementDefinition.findFirst({ where: { dealId, requirementCode: QUESTIONS_TASK_CODE }, orderBy: { version: "desc" } });
+  const def = await prisma.requirementDefinition.create({
+    data: {
+      dealId,
+      requirementCode: QUESTIONS_TASK_CODE,
+      version: (latest?.version ?? 0) + 1,
+      title: QUESTIONS_TASK_TITLE,
+      category: "structured_reporting",
+      cadence: "annual",
+      appliesToPartyRoles: [],
+      dueRule: { type: "days_after_period_end", days: dueDays },
+      evidenceSchema: { questionsPage: true, requiredDocumentTypes: [] },
+      status: "published",
+      createdById: userId,
+      publishedById: userId,
+      publishedAt: new Date(),
+    },
+  });
+  return { def, created: true };
+}

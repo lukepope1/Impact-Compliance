@@ -38,3 +38,9 @@ The list is in `server/src/lib/qalicbQuestions.ts`. The CDE's own fields aren't 
 - **QEI Closeout Report:**
   - Each note shows "The business answered: …" with **Use this answer**, which saves the status and comments to that note.
   - If the answer is from the other status set than the note's Purpose takes, the CDE is told to enter the note's status itself instead.
+
+## Reminder task
+
+An Impact compliance manager adds the yearly task from the deal's requirement builder ("Standard task: QALICB reporting questions"). It creates a published annual requirement, `QALICB_REPORTING_QUESTIONS`, due a set number of days after each calendar year ends (default 90, maximum 179). The cap leaves the CDE time to review answers before TLR Final Certification, which is due 180 days after the allocatee's fiscal year end (TLR guidance p.8). Instances are generated only for years whose due date hasn't passed, and adding the task again creates nothing new.
+
+The task has no upload. The usual deadline sweep sends its reminders. The QALICB completes it from the Reporting Questions page by entering a signer name and clicking "Send answers". That saves any unsaved answers, then submits the task with an attestation, and Impact reviewers are notified as for any other submission. The task's page on the QALICB portal links to the questions page instead of showing an upload form.

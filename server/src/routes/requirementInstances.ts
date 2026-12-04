@@ -5,6 +5,7 @@ import { recordAuditEvent } from "../lib/audit";
 import { requireDealAccess, requireRoleOnDealOrg } from "../middleware/auth";
 import { generatePeriods, computeIsOverdue, computeDisplayStatus, type DueRule } from "../lib/deadlineEngine";
 import { recomputeDealDeadlines } from "../lib/deadlineSweep";
+import { generateInstancesFor } from "../lib/requirementGeneration";
 import { submissionsRouter } from "./submissions";
 import { reviewsRouter } from "./reviews";
 import { commentsRouter } from "./comments";
@@ -89,61 +90,23 @@ requirementInstancesRouter.post(
       return res.status(422).json({ error: "Deal is missing compliance start/end dates — set them before generating instances" });
     }
 
-    let periods;
+    let result;
     try {
-      periods = generatePeriods(def.cadence, def.dueRule as unknown as DueRule, deal.complianceStartDate, deal.complianceEndDate);
+      result = await generateInstancesFor(def, deal);
     } catch (e) {
       return res.status(422).json({ error: (e as Error).message });
     }
-
-    const responsibleParties = def.appliesToPartyRoles.length
-      ? await prisma.dealParty.findMany({ where: { dealId: deal.id, partyRole: { in: def.appliesToPartyRoles as never[] } } })
-      : [null]; // no party-role restriction — a single deal-level instance
-
-    // Prisma's compound-unique where input rejects `null` for a nullable column (Postgres
-    // unique indexes don't treat NULLs as equal, so Prisma won't let you query by one) —
-    // upsert() can't express "match responsiblePartyId IS NULL", so find-then-create/update by hand.
-    let created = 0;
-    for (const party of responsibleParties) {
-      for (const period of periods) {
-        const existing = await prisma.requirementInstance.findFirst({
-          where: {
-            requirementDefinitionId: def.id,
-            responsiblePartyId: party?.id ?? null,
-            reportingPeriodStart: period.periodStart,
-            reportingPeriodEnd: period.periodEnd,
-            dueDate: period.dueDate,
-          },
-        });
-        if (existing) continue;
-
-        await prisma.requirementInstance.create({
-          data: {
-            dealId: deal.id,
-            requirementDefinitionId: def.id,
-            definitionVersion: def.version,
-            responsiblePartyId: party?.id,
-            reportingPeriodStart: period.periodStart,
-            reportingPeriodEnd: period.periodEnd,
-            dueDate: period.dueDate,
-            dueDateBasis: { generatedFrom: def.dueRule, at: new Date().toISOString() },
-            status: computeDisplayStatus("not_due", period.dueDate, new Date()) as never,
-            isOverdue: computeIsOverdue(period.dueDate, "not_due", new Date()),
-          },
-        });
-        created++;
-      }
-    }
+    const { periodsConsidered, partiesConsidered, created } = result;
 
     await recordAuditEvent(req, {
       dealId: deal.id,
       objectType: "requirement_definition",
       objectId: def.id,
       action: "generate_instances",
-      afterData: { periodsConsidered: periods.length, partiesConsidered: responsibleParties.length, created },
+      afterData: { periodsConsidered, partiesConsidered, created },
     });
 
-    res.status(201).json({ periodsConsidered: periods.length, created });
+    res.status(201).json({ periodsConsidered, created });
   }
 );
 

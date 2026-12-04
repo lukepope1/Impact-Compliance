@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, type Deal, type QalicbFactValue, type QalicbQuestionItem, type QalicbQuestionsPage } from "../../api/client";
 import { YearPicker, useReportingYear } from "../shared/ReportingYear";
 
@@ -37,6 +37,8 @@ export default function QalicbQuestions() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [signer, setSigner] = useState("");
+  const [sent, setSent] = useState<string | null>(null);
   const dealId = params.get("deal") ?? deals?.[0]?.id ?? null;
 
   useEffect(() => {
@@ -46,6 +48,7 @@ export default function QalicbQuestions() {
     if (!dealId) return;
     setPage(null);
     setSaved(null);
+    setSent(null);
     api
       .getQalicbQuestions(dealId, year)
       .then((p) => {
@@ -84,6 +87,31 @@ export default function QalicbQuestions() {
       setBusy(false);
     }
   }
+
+  /** Completes this year's compliance task through the usual submission and attestation. */
+  async function sendAnswers() {
+    if (!dealId || !page?.task || !signer.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (dirty.length) await save();
+      const draftSubmission = await api.getOrCreateDraft(dealId, page.task.id);
+      await api.submitSubmission(
+        dealId,
+        page.task.id,
+        draftSubmission.id,
+        `I certify that the answers on the Reporting Questions page for ${year} are true, correct and complete to the best of my knowledge — ${signer.trim()}`
+      );
+      setPage({ ...page, task: { ...page.task, status: "submitted", isOverdue: false } });
+      setSent(`Sent. Impact Marketplace and your CDE will review your ${year} answers.`);
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const OPEN_TASK = ["not_due", "upcoming", "awaiting_qalicb", "draft_submitted", "returned"];
+  const answered = all.filter(({ q, scope }) => (baseline[keyOf(q.fieldCode, scope)] ?? "") !== "").length;
 
   const input = (q: QalicbQuestionItem, scope: string, disabled = false) => {
     const k = keyOf(q.fieldCode, scope);
@@ -154,6 +182,36 @@ export default function QalicbQuestions() {
       {error && <div className="alert alert-error">{error}</div>}
       {deals && deals.length === 0 && <p className="muted">No projects are linked to your organization yet.</p>}
       {dealId && !page && !error && <p className="muted is-loading">Loading…</p>}
+
+      {page?.task && (
+        <div className={`card${page.task.isOverdue ? " stat-danger" : ""}`}>
+          <h2 className="mt-0">Compliance task for {year}</h2>
+          <p className="m-0">
+            {page.task.dueDate ? `Due ${new Date(page.task.dueDate).toLocaleDateString(undefined, { timeZone: "UTC" })}` : "No due date"} ·{" "}
+            <Link to={`/qalicb/deals/${dealId}/requirements/${page.task.id}`}>{page.task.status.replace(/_/g, " ")}</Link>
+            {page.task.isOverdue ? " · overdue" : ""}
+          </p>
+          {OPEN_TASK.includes(page.task.status) ? (
+            <>
+              <p className="text-sm muted">
+                When you&apos;ve answered what applies ({answered} answered so far), send your answers. That completes the task, and Impact Marketplace and your CDE are told they&apos;re ready.
+              </p>
+              <div className="d-flex gap-8 items-baseline flex-wrap">
+                <label>
+                  Your name
+                  <input value={signer} onChange={(e) => setSigner(e.target.value)} placeholder="Signer name" />
+                </label>
+                <button type="button" onClick={sendAnswers} disabled={busy || !signer.trim()}>
+                  {busy ? "Sending…" : "Send answers"}
+                </button>
+              </div>
+              <p className="text-sm muted">You can still change an answer after sending if your CDE asks.</p>
+            </>
+          ) : (
+            <p className="text-sm muted">{sent ?? "Your answers for this year have been sent."}</p>
+          )}
+        </div>
+      )}
 
       {page && (
         <>

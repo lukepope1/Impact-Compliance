@@ -270,7 +270,7 @@ export interface Submission {
 }
 
 export interface RequirementInstanceDetail extends RequirementInstance {
-  requirementDefinition: RequirementDefinition & { evidenceSchema: { requiredDocumentTypes?: string[] } };
+  requirementDefinition: RequirementDefinition & { evidenceSchema: { requiredDocumentTypes?: string[]; questionsPage?: boolean } };
   submissions: Submission[];
 }
 
@@ -827,6 +827,8 @@ export interface QalicbQuestionItem {
 }
 export interface QalicbQuestionsPage {
   year: number;
+  /** This year's "answer reporting questions" compliance task, if the deal has one. */
+  task: { id: string; status: string; dueDate: string | null; isOverdue: boolean } | null;
   tlrSource: { title: string };
   sections: { section: string; questions: QalicbQuestionItem[] }[];
   closeouts: { qeiId: string; label: string; periodEnd: string; certified: boolean; questions: QalicbQuestionItem[] }[];
@@ -1332,6 +1334,11 @@ export const api = {
   recordQliciPayment: (data: { qliciId: string; paymentDate: string; principal: number; interest: number; note?: string | null }) =>
     request<{ id: string }>("/allocations/qlici-payments", { method: "POST", body: JSON.stringify(data) }),
 
+  addQalicbQuestionsTask: (dealId: string, dueDays: number) =>
+    request<{ definitionId: string; alreadyExisted: boolean; periodsConsidered: number; created: number }>(`/deals/${dealId}/qalicb-questions/task`, {
+      method: "POST",
+      body: JSON.stringify({ dueDays }),
+    }),
   getQalicbQuestions: (dealId: string, year: number) => request<QalicbQuestionsPage>(`/deals/${dealId}/qalicb-questions?year=${year}`),
   saveQalicbAnswers: (dealId: string, year: number, answers: { fieldCode: string; scope: string; value: QalicbFactValue | null }[]) =>
     request<{ ok: true; missingComments: number }>(`/deals/${dealId}/qalicb-questions`, { method: "PUT", body: JSON.stringify({ year, answers }) }),
