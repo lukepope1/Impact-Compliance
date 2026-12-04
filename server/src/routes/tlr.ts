@@ -16,6 +16,7 @@ import { storage, EVIDENCE_BUCKET } from "../lib/storage";
 import { DONT_KNOW, GUIDANCE_SOURCE, NA, allowsDontKnow, allowsNa, formGuidance, guidanceFor } from "../lib/tlrGuidanceRules";
 import { validateTlr } from "../lib/tlrValidation";
 import { KEY_OUTCOME_FIELDS } from "../lib/tlrMultiCde";
+import { cbrPrefill } from "../lib/tlrCbrPrefill";
 
 export const tlrRouter = Router({ mergeParams: true });
 
@@ -86,6 +87,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
         valueBoolean: true,
         valueDate: true,
         isDemo: true,
+        valueJson: true,
         fieldDefinition: { select: { fieldCode: true } },
       },
     }),
@@ -95,6 +97,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
     }),
     prisma.deal.findUnique({ where: { id: dealId }, select: { isMultiCde: true } }),
   ]);
+  const cbr = await cbrPrefill(dealId, year);
 
   res.json({
     year,
@@ -103,6 +106,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
     isMultiCde: dealRow?.isMultiCde ?? false,
     projectNumberField: PROJECT_NUMBER_FIELD,
     qlicis,
+    cbrPrefill: cbr,
     disbursements: disbursements.map((d) => ({
       ...d,
       sourceAmount: d.sourceAmount === null ? null : Number(d.sourceAmount),
@@ -116,6 +120,7 @@ tlrRouter.get("/", requireDealAccess, async (req, res) => {
         (v.valueNumber === null ? null : Number(v.valueNumber)) ??
         v.valueText,
       isDemo: v.isDemo,
+      fromCbr: (v.valueJson as { source?: string } | null)?.source === "cbr",
     })),
   });
 });
@@ -131,6 +136,8 @@ const putValuesSchema = z.object({
       // null clears the field. Blank and zero are different claims on a TLR, so an empty
       // box removes the row rather than storing a zero the CDE never asserted.
       value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+      // Applied from the QALICB's CBR suggestion. Kept only if it still equals the CBR figure.
+      fromCbr: z.boolean().optional(),
     })
   ),
 });
@@ -158,6 +165,8 @@ tlrRouter.put("/values", requireRoleOnDealOrg(...WRITE_ROLES), async (req, res) 
     select: { id: true, fieldCode: true },
   });
   const definitionByCode = new Map(definitions.map((d) => [d.fieldCode, d.id]));
+  const cbr = values.some((v) => v.fromCbr) ? await cbrPrefill(dealId, year) : null;
+  const cbrValue = new Map((cbr?.suggestions ?? []).filter((s) => s.fillable && s.value !== null).map((s) => [s.fieldCode, s.value as number]));
 
   const prepared: { fieldDefinitionId: string; qliciId: string | null; data: Record<string, unknown> | null }[] = [];
   for (const v of values) {
@@ -199,7 +208,12 @@ tlrRouter.put("/values", requireRoleOnDealOrg(...WRITE_ROLES), async (req, res) 
     } else {
       typed = String(v.value);
     }
-    prepared.push({ fieldDefinitionId: definitionId, qliciId: v.qliciId, data: { [column]: typed } });
+    const fromCbr = v.fromCbr && v.qliciId === null && typeof typed === "number" && cbrValue.get(v.fieldCode) === typed;
+    prepared.push({
+      fieldDefinitionId: definitionId,
+      qliciId: v.qliciId,
+      data: fromCbr ? { [column]: typed, entryMethod: "import", valueJson: { source: "cbr", cbrPeriodId: cbr!.cbrPeriodId } } : { [column]: typed },
+    });
   }
 
   // StructuredValue has no unique constraint across (deal, qlici, field, period) because

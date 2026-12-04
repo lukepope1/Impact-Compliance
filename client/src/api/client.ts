@@ -461,7 +461,14 @@ export interface TlrWorkspace {
   qlicis: { id: string; qliciCode: string; qliciType: string; status: string }[];
   disbursements: TlrDisbursementRow[];
   /** isDemo: invented demo data from a seeder, shown with a Demo tag until someone saves a real answer. */
-  values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null; isDemo: boolean }[];
+  values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null; isDemo: boolean; fromCbr: boolean }[];
+  /** Figures from the QALICB's CBR for the same year that fill TLR project fields. Null: no CBR that year. */
+  cbrPrefill: {
+    cbrPeriodId: string;
+    calendarYear: number;
+    status: string;
+    suggestions: { fieldCode: string; value: number | null; fillable: boolean; basis: string; note: string | null; page: number | null }[];
+  } | null;
 }
 
 export type ComplianceReportStatus = "overdue" | "drafting" | "submitted" | "in_review" | "approved" | "exported" | "none";
@@ -1304,7 +1311,7 @@ export const api = {
   saveTlrValues: (
     dealId: string,
     year: number,
-    values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null }[]
+    values: { fieldCode: string; qliciId: string | null; value: string | number | boolean | null; fromCbr?: boolean }[]
   ) => request<{ ok: true; written: number }>(`/deals/${dealId}/tlr/values`, {
     method: "PUT",
     body: JSON.stringify({ year, values }),

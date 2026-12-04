@@ -338,6 +338,31 @@ Fields are matched to the catalog by AMIS object and column letter. All 194 matc
 
 `GET /api/deals/:dealId/tlr/issues/:year` returns a deal's issues. The workspace response carries `guidance` on each field and `guidanceSource`.
 
+## Prefill from the Community Benefits Report
+
+The TLR editor offers figures the QALICB has already given in its Community Benefits Report (CBR) for the same calendar year (`server/src/lib/tlrCbrPrefill.ts`). The CBR is Impact's own format, not a CDFI Fund one. So a figure is only offered where it meets the TLR field's definition in the guidance. Anything else stays blank rather than being approximated.
+
+| TLR field | From the CBR | Guidance |
+|---|---|---|
+| Annual Gross Revenue (Reporting Period), Col AF | Project profile: annual gross revenue | "most recent 12-month period" |
+| Estimated Annual Net Operating Income | Project profile: annual net operating income | "annual revenue less operating costs" |
+| Actual FTE Jobs – Financed Businesses | FTEs of the QALICB's created and retained jobs | "permanent FTE jobs created or retained" |
+| Actual FTE Construction Jobs | FTEs of construction jobs | "FTE construction jobs created" |
+| Number of People Served by Community Goods or Services | People served, only when the CBR lists one service | "people served annually" |
+
+Left out on purpose:
+- **Annual Gross Revenue (Loan/Investment), Col AE.** It's at origination, not the CBR year.
+- **Actual FTE Jobs – Tenant Businesses.** The CBR records tenant headcounts, not FTEs.
+- **People served when the CBR lists several services.** One person can use more than one service, so the figures can't be added. The editor shows them for reference only.
+- **Employers on CBR jobs.** The CBR job form doesn't record an employer, so every CBR job counts as the QALICB's own.
+
+**How it works:**
+- The editor shows a banner with the CBR's status, and a **Fill from CBR** button that fills the blank project fields.
+- Each mapped field also shows the CBR figure with a **Use** link. Where a saved value differs from the CBR, it says "The CBR says …".
+- Nothing is written until the CDE presses Save.
+- A value saved from a suggestion is stored with `entry_method = import` and `value_json = {source: "cbr", cbrPeriodId}`. It shows a **From CBR** tag. The server only keeps that mark if the number still equals the CBR figure; otherwise it's an ordinary entry.
+- The Actual Jobs fields carry a reminder that AMIS won't let them change once entered.
+
 ## Loan Status ACTIVE END
 
 The guidance defines ACTIVE END as "Active but the financial note has reached the end of its seven-year compliance reporting period" (p.50). AMIS has no validation for it, so the platform checks it itself, as warnings:
