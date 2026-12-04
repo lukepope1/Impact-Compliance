@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type Deal, type PortfolioSummary } from "../../api/client";
 import { formatCurrency } from "../../utils/format";
 import PortfolioPanels from "./PortfolioPanels";
+import { useAuth } from "../../auth/AuthContext";
 
 function fmt(d: string | null) {
   return d ? new Date(d).toLocaleDateString(undefined, { timeZone: "UTC" }) : "—";
@@ -35,6 +36,7 @@ const DUE_FILTERS = ["all", "30_days", "90_days", "overdue"] as const;
 
 export default function CdePortfolio() {
   const year = new Date().getFullYear();
+  const cdeName = useAuth().user?.memberships.find((m) => m.organizationType === "cde")?.organizationName ?? "Your CDE";
   const [rows, setRows] = useState<DealRow[] | null>(null);
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +123,7 @@ export default function CdePortfolio() {
   return (
     <main>
       <h1>CDE Portfolio Dashboard</h1>
-      <p>Enterprise Financial CDE · only deals assigned to this CDE organization are shown.</p>
+      <p>{cdeName} · only deals assigned to this CDE organization are shown.</p>
 
       {error && <div className="alert alert-error">{error}</div>}
 

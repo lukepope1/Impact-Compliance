@@ -10,3 +10,6 @@ server/prisma/*.db
 server/.pgdata/
 server/.evidence-storage/
 *.tsbuildinfo
+
+# Real client deal data loaded only into the local database
+server/local-data/

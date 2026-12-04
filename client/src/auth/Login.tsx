@@ -5,8 +5,8 @@ import type { AuthUser } from "../api/client";
 
 const DEMO_ACCOUNTS = [
   { label: "Impact — compliance manager", email: "compliance@impactmarketplace.com" },
-  { label: "QALICB — Millennium Holdings admin", email: "jane.doe@millenniumholdings.example" },
-  { label: "CDE — Enterprise Financial reviewer", email: "reviewer@enterprisecde.example" },
+  { label: "QALICB — admin", email: "jane.doe@millenniumholdings.example" },
+  { label: "CDE — reviewer", email: "reviewer@enterprisecde.example" },
 ];
 const DEMO_PASSWORD = "password123";
 
