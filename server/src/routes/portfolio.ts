@@ -1,3 +1,4 @@
+import { qliciScopeFor } from "../lib/qliciScope";
 import { Router } from "express";
 import type { ImpactMetric } from "@prisma/client";
 import { prisma } from "../lib/prisma";
@@ -64,7 +65,7 @@ portfolioRouter.get("/summary", async (req, res) => {
       where: { dealId: { in: dealIds }, status: { notIn: ["resolved", "closed"] } },
       select: { dealId: true, severity: true },
     }),
-    prisma.qlici.aggregate({ where: { dealId: { in: dealIds } }, _sum: { originalPrincipal: true } }),
+    prisma.qlici.aggregate({ where: { dealId: { in: dealIds }, ...qliciScopeFor(req.user!) }, _sum: { originalPrincipal: true } }),
     prisma.impactTarget.findMany({ where: { dealId: { in: dealIds } } }),
     prisma.cbrReportingPeriod.findMany({
       where: { dealId: { in: dealIds }, calendarYear: year },

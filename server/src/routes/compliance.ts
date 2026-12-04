@@ -1,3 +1,4 @@
+import { qliciScopeFor } from "../lib/qliciScope";
 import { Router, type Request } from "express";
 import type { RequirementInstanceStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma";
@@ -99,7 +100,7 @@ complianceRouter.get("/projects", async (req, res) => {
   const yearEnd = new Date(Date.UTC(year, 11, 31));
 
   const [qlicis, instances, issues, exports, tlrStarted] = await Promise.all([
-    prisma.qlici.findMany({ where: { dealId: { in: dealIds } }, select: { dealId: true, originalPrincipal: true, currentPrincipal: true } }),
+    prisma.qlici.findMany({ where: { dealId: { in: dealIds }, ...qliciScopeFor(req.user!) }, select: { dealId: true, originalPrincipal: true, currentPrincipal: true } }),
     prisma.requirementInstance.findMany({
       where: { dealId: { in: dealIds } },
       select: {
