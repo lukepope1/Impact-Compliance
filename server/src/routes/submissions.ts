@@ -4,8 +4,10 @@ import { prisma } from "../lib/prisma";
 import { recordAuditEvent } from "../lib/audit";
 import { requireRoleOnDealOrg } from "../middleware/auth";
 import { notify, resolveDealMembers } from "../lib/notifications";
+import { QUESTIONS_TASK_CODE } from "../lib/qalicbQuestions";
 
 const IMPACT_REVIEWER_ROLES = ["impact_super_admin", "impact_compliance_manager", "impact_analyst"] as const;
+const CDE_REVIEWER_ROLES = ["cde_admin", "cde_reviewer"] as const;
 
 export const submissionsRouter = Router({ mergeParams: true });
 
@@ -155,7 +157,7 @@ submissionsRouter.post("/:submissionId/submit", requireRoleOnDealOrg(...SUBMITTE
 
   const instance = await prisma.requirementInstance.findUnique({
     where: { id: req.params.instanceId },
-    include: { requirementDefinition: { select: { title: true } } },
+    include: { requirementDefinition: { select: { title: true, requirementCode: true } }, deal: { select: { dealCode: true, legalName: true } } },
   });
   const targets = await resolveDealMembers(req.params.dealId, [...IMPACT_REVIEWER_ROLES]);
   await notify({
@@ -166,6 +168,21 @@ submissionsRouter.post("/:submissionId/submit", requireRoleOnDealOrg(...SUBMITTE
     subject: `Submission ready for review: ${instance?.requirementDefinition.title ?? "a requirement"}`,
     body: `A submission for "${instance?.requirementDefinition.title ?? "a requirement"}" was just submitted and is awaiting Impact review.`,
   });
+
+  // The Reporting Questions answers feed each CDE's TLR and QEI Closeout Report, and the
+  // questions page tells the QALICB its CDE is told, so every CDE on the deal is notified.
+  if (instance?.requirementDefinition.requirementCode === QUESTIONS_TASK_CODE) {
+    const year = instance.reportingPeriodEnd ? instance.reportingPeriodEnd.getUTCFullYear() : null;
+    const dealLabel = `${instance.deal.dealCode} · ${instance.deal.legalName}`;
+    await notify({
+      targets: await resolveDealMembers(req.params.dealId, [...CDE_REVIEWER_ROLES]),
+      dealId: req.params.dealId,
+      requirementInstanceId: req.params.instanceId,
+      notificationType: "qalicb_answers_sent",
+      subject: `Reporting answers${year ? ` for ${year}` : ""} sent: ${instance.deal.legalName}`,
+      body: `The QALICB for ${dealLabel} sent its${year ? ` ${year}` : ""} Reporting Questions answers. Review them in the deal's TLR, where they're tagged "From QALICB", before they go into your report.`,
+    });
+  }
 
   res.json(updated);
 });

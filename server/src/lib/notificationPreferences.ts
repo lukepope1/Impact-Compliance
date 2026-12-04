@@ -25,6 +25,11 @@ export const NOTIFICATION_EVENTS = [
     description: "Impact approved a submission and it's now awaiting your CDE's review.",
   },
   {
+    key: "qalicb_answers_sent",
+    label: "A QALICB sent its reporting answers",
+    description: "A QALICB sent this year's Reporting Questions answers, which feed your TLR and QEI Closeout Report.",
+  },
+  {
     key: "cde_document_uploaded",
     label: "A CDE uploaded a document",
     description: "A CDE uploaded a closing document, or a new version of one, to a deal you work on.",
