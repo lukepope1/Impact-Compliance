@@ -312,7 +312,7 @@ Fields are matched to the catalog by AMIS object and column letter. All 194 matc
 
 **Warnings.** These appear once a deal has any TLR value:
 - Mandatory fields that are blank, grouped per sheet and per note.
-- Conditionally required fields that are blank, when their condition is met. The condition must be a plain "<field> = <values>" clause, or several joined by "and". 71 of the 102 conditional fields work this way.
+- Conditionally required fields that are blank, when their condition is met. The condition must be a plain "<field> = <values>" clause, or several joined by "and". 87 of the 102 conditional fields work this way (see Date-based rules).
   - The condition may name a field on the other sheet. A note-field clause is met if any note on the deal meets it.
 
 **NA and Don't Know.** 22 YES/NO fields also allow NA, and one allows Don't Know. These answers are stored as text so they're never read as NO, and they're exported exactly as written.
@@ -329,6 +329,12 @@ Fields are matched to the catalog by AMIS object and column letter. All 194 matc
 - Quantify Environmental Restoration/Sustainability Outcome is decimal.
 
 "Numeric" identifiers stay text so leading zeros survive. These are ZIP, ZIP+4, FIPS, TIN, NAICS, CDE certification number and the project numbers. They are checked as digits only, except the note sheet's Project Number, which is AMIS's "TLRP-…" ID. Fiscal Year is a four-digit year ("Date Format yyyy", p.73).
+
+**Date-based rules.** The guidance has to be extracted with `pdftotext -enc UTF-8`: the default encoding drops the ≥ in "Date Originated ≥ 10/01/2023" (and the ≤ and ≠ elsewhere). The generator turns ligatures and curly quotes back into plain text.
+- **Date conditions.** "Date Originated > / ≥ / is after <date>" and "<field> is not NA" are now checked, and so is "Mandatory field for TLR Notes originated on or after 10/01/2023" (the fee and ownership fields). A project field's condition on Date Originated is met if any note on the deal meets it. In all, 87 of the 102 conditional fields are checked, plus 15 fields that are required by origination date.
+- **36 months from origination.** Actual jobs and the 2023 outcome measures are reported "within 36 months of origination". The clock starts at the deal's earliest Date Originated. Blank and past the deadline at the reporting year end is an error. Due before next year's year end is a warning. Otherwise these fields stay quiet, even when their condition is met.
+- **Other date rules.** Date Originated must be before today (p.51). Located in a Hot Zone must be NO or NA for a note originated after 12/31/2012 (p.119).
+- **Not checked.** "Date Business Established must be >= Date Originated" (p.80) reads backwards: a business would normally exist before its loan. It's left as guidance text until confirmed.
 
 `GET /api/deals/:dealId/tlr/issues/:year` returns a deal's issues. The workspace response carries `guidance` on each field and `guidanceSource`.
 

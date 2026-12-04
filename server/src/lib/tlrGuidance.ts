@@ -2241,7 +2241,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 94,
     "mandatory": false,
     "conditions": [
-      "Conditionally required if Purpose = BUSINESS, MICRO, or any Real Estate option and Date Originated 10/01/2023."
+      "Conditionally required if Purpose = BUSINESS, MICRO, or any Real Estate option and Date Originated ≥ 10/01/2023."
     ],
     "format": null,
     "validations": [
@@ -2263,7 +2263,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 95,
     "mandatory": false,
     "conditions": [
-      "Conditionally required if Jobs Quality Measure is not \"NA\" and Date Originated 10/01/2023."
+      "Conditionally required if Jobs Quality Measure is not \"NA\" and Date Originated ≥ 10/01/2023."
     ],
     "format": "Response must be numeric",
     "validations": [
@@ -2285,7 +2285,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 96,
     "mandatory": false,
     "conditions": [
-      "Conditionally required if Purpose = BUSINESS, MICRO, or any Real Estate option and Date Originated 10/01/2023."
+      "Conditionally required if Purpose = BUSINESS, MICRO, or any Real Estate option and Date Originated ≥ 10/01/2023."
     ],
     "format": null,
     "validations": [
@@ -2307,7 +2307,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 97,
     "mandatory": false,
     "conditions": [
-      "Conditionally required if Accessible Jobs Measures is not \"NA\" and Date Originated 10/01/2023."
+      "Conditionally required if Accessible Jobs Measures is not \"NA\" and Date Originated ≥ 10/01/2023."
     ],
     "format": "Response must be numeric",
     "validations": [
@@ -2548,7 +2548,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 101,
     "mandatory": false,
     "conditions": [
-      "Conditionally required if QLICI Type = QALICB and Date Originated 10/01/2023."
+      "Conditionally required if QLICI Type = QALICB and Date Originated ≥ 10/01/2023."
     ],
     "format": "Response must be numeric",
     "validations": [
@@ -2571,7 +2571,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 102,
     "mandatory": false,
     "conditions": [
-      "Conditionally required if QLICI Type = QALICB and Date Originated 10/01/2023."
+      "Conditionally required if QLICI Type = QALICB and Date Originated ≥ 10/01/2023."
     ],
     "format": "Response must be numeric",
     "validations": [
@@ -2594,7 +2594,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 102,
     "mandatory": false,
     "conditions": [
-      "Conditionally required if QLICI Type = QALICB and Date Originated 10/01/2023."
+      "Conditionally required if QLICI Type = QALICB and Date Originated ≥ 10/01/2023."
     ],
     "format": "Response must be numeric",
     "validations": [
@@ -2616,7 +2616,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 102,
     "mandatory": false,
     "conditions": [
-      "Conditionally required if QLICI Type = QALICB and Date Originated 10/01/2023."
+      "Conditionally required if QLICI Type = QALICB and Date Originated ≥ 10/01/2023."
     ],
     "format": null,
     "validations": [
@@ -2643,7 +2643,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "page": 103,
     "mandatory": false,
     "conditions": [
-      "Conditionally required if Environmental Restoration/Sustainability Outcome Measure is not \"NA\" and Date Originated 10/01/2023."
+      "Conditionally required if Environmental Restoration/Sustainability Outcome Measure is not \"NA\" and Date Originated ≥ 10/01/2023."
     ],
     "format": "Response must be numeric",
     "validations": [
@@ -3067,7 +3067,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "format": "Response must be numeric up to three decimal places",
     "validations": [
       "Enter the percentage as a whole number (i.e., if the Blended Interest Rate is 2%, enter 2.0).",
-      "Comparable Blended Interest Rate at Origination must be greater than Blended Interest Rate at Origination AND 100."
+      "Comparable Blended Interest Rate at Origination must be greater than Blended Interest Rate at Origination AND ≤ 100."
     ],
     "options": [],
     "optionsCertain": false,
@@ -3103,7 +3103,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     ],
     "format": "Response must be in dollars up to three decimal places",
     "validations": [
-      "Value must be > 0 and Total Original Loan Amount (at Project level)."
+      "Value must be > 0 and ≤ Total Original Loan Amount (at Project level)."
     ],
     "options": [],
     "optionsCertain": false,
@@ -3194,7 +3194,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "format": "Response must be numeric up to three decimal places",
     "validations": [
       "Must be expressed as a ratio (e.g., if response is 150%, enter 1.5).",
-      "Value must be greater than the Projected Debt Service Coverage Ratio AND 5."
+      "Value must be greater than the Projected Debt Service Coverage Ratio AND ≤ 5."
     ],
     "options": [],
     "optionsCertain": false,
@@ -3231,7 +3231,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "format": "Response must be numeric up to three decimal places",
     "validations": [
       "Enter the percentage as a whole number (i.e., if 25%, enter 25.0).",
-      "Value must be greater than the Loan Los -Reserve Requirement AND 100."
+      "Value must be greater than the Loan Los -Reserve Requirement AND ≤ 100."
     ],
     "options": [],
     "optionsCertain": false,
@@ -3525,7 +3525,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "conditions": [],
     "format": "Response must be YES, NO, or NA",
     "validations": [
-      "TIF District or Enterprise Zone Program Designated for Redevelopment."
+      "TIF District or Enterprise Zone Program ≠ Designated for Redevelopment."
     ],
     "options": [],
     "optionsCertain": false,
@@ -3755,7 +3755,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "conditions": [],
     "format": "Response must be text",
     "validations": [
-      "Field is Mandatory unless one of the following two conditions are met: o Investee Longitude and Latitude are populated; OR o The Investee State is a U.S. territory--Puerto Rico (PR), America Samoa (AS), Guam (GU), the Commonwealth of the Northern Mariana Islands (MP), or the United States Virgin Island (VI), in which case the Investee City MUST NOT be entered."
+      "Field is Mandatory unless one of the following two conditions are met: o Investee Longitude and Latitude are populated; OR o The Investee State is a U.S. territory—Puerto Rico (PR), America Samoa (AS), Guam (GU), the Commonwealth of the Northern Mariana Islands (MP), or the United States Virgin Island (VI), in which case the Investee City MUST NOT be entered."
     ],
     "options": [],
     "optionsCertain": false,
@@ -3791,7 +3791,7 @@ export const TLR_GUIDANCE: TlrGuidanceRule[] = [
     "conditions": [],
     "format": "Response must be numeric",
     "validations": [
-      "Field is Mandatory unless one of the following two conditions is met: o Investee Longitude and Latitude are populated; OR o The Investee State is a U.S. territory--Puerto Rico (PR), America Samoa (AS), Guam (GU), the Commonwealth of the Northern Mariana Islands (MP) or the U.S. Virgin Island (VI), in which case the Investee ZIP Code MUST NOT be entered."
+      "Field is Mandatory unless one of the following two conditions is met: o Investee Longitude and Latitude are populated; OR o The Investee State is a U.S. territory—Puerto Rico (PR), America Samoa (AS), Guam (GU), the Commonwealth of the Northern Mariana Islands (MP) or the U.S. Virgin Island (VI), in which case the Investee ZIP Code MUST NOT be entered."
     ],
     "options": [],
     "optionsCertain": false,

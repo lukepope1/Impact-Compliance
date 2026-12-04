@@ -104,15 +104,31 @@ export function checkValue(fieldCode: string, value: unknown): string | null {
  * each "<Label> = <v1>, <v2> or <v3>". The label is a field's guidance label on either sheet
  * (a note's condition can name a project field and vice versa); values are YES/NO, the
  * field's codes, the exact names the guidance gives those codes ("Term Loan" → TERM), or
- * "any Real Estate option" (Purpose codes starting RE). A sentence with a date, a "not", or
- * anything else the platform can't evaluate is left as help text.
+ * "any Real Estate option" (Purpose codes starting RE). Two other clause shapes are read too:
+ *   - "Date Originated > | ≥ | is after <mm/dd/yyyy>" (the ≥ only survives a UTF-8 extraction);
+ *   - "<Label> is not "NA"" (answered, and not NA).
+ * A validation bullet "Mandatory field for TLR Notes originated on or after <date>" is read as a
+ * condition on Date Originated as well. Anything else is left as help text.
  */
 export interface ConditionClause {
   fieldCode: string;
   label: string;
   /** "tlr_project__c" or "tlr_note__c" etc.: where the named field lives. */
   object: string;
+  /** "in": the value is one of `values`; "not_in": answered and none of them; "date": on or after / after `date`. */
+  op?: "in" | "not_in" | "date";
   values: string[];
+  /** ISO date for op "date". */
+  date?: string;
+  /** For op "date": true means on or after (≥), false strictly after (>). */
+  inclusive?: boolean;
+}
+
+export const DATE_ORIGINATED = "tlr_note.date_originated";
+
+function dateClause(op: string, mdy: string): ConditionClause {
+  const [m, d, y] = mdy.split("/");
+  return { fieldCode: DATE_ORIGINATED, label: "Date Originated", object: "tlr_note__c", op: "date", values: [], date: `${y}-${m}-${d}`, inclusive: /≥|>=|on or after/i.test(op) };
 }
 export interface SimpleCondition {
   clauses: ConditionClause[];
@@ -125,7 +141,11 @@ for (const r of TLR_GUIDANCE) {
   if (!labelIndex.has(`*:${norm(r.label)}`)) labelIndex.set(`*:${norm(r.label)}`, r);
 }
 // The guidance spells a few labels differently in its conditions than in its headings.
-const LABEL_ALIASES: Record<string, string> = { qlictype: "qlicitype" };
+const LABEL_ALIASES: Record<string, string> = {
+  qlictype: "qlicitype",
+  jobsqualitymeasure: "jobqualitymeasure",
+  accessiblejobsmeasures: "jobsaccessibilitymeasure",
+};
 
 function resolveLabel(object: string, label: string) {
   const k = norm(label.replace(/\(.*?\)/g, ""));
@@ -134,6 +154,13 @@ function resolveLabel(object: string, label: string) {
 }
 
 function parseClause(r: TlrGuidanceRule, clause: string): ConditionClause | null {
+  const d = clause.match(/^Date Originated\s+(?:is\s+)?(≥|>=|>|after|on or after)\s+(\d{2}\/\d{2}\/\d{4})\.?$/i);
+  if (d) return dateClause(d[1], d[2]);
+  const n = clause.match(/^(.+?)\s+is not "NA"\.?$/i);
+  if (n) {
+    const target = resolveLabel(r.object, n[1].replace(/^(the)\s+/i, ""));
+    return target?.fieldCode ? { fieldCode: target.fieldCode, label: target.label, object: target.object, op: "not_in", values: ["NA"] } : null;
+  }
   const m = clause.match(/^(.+?)\s*=\s*(.+)$/);
   if (!m) return null;
   const [, label, rawRhs] = m;
@@ -169,20 +196,56 @@ function parseCondition(r: TlrGuidanceRule, text: string): SimpleCondition | nul
   return { clauses: clauses as ConditionClause[] };
 }
 
+/** "Mandatory field for TLR Notes originated on or after 10/01/2023" (fees, ownership fields). */
+function originatedOnOrAfter(r: TlrGuidanceRule): SimpleCondition | null {
+  for (const v of r.validations) {
+    const m = v.match(/^(?:Mandatory field|Required) for TLR Notes originated (on or after|after)\s+(\d{2}\/\d{2}\/\d{4})/i);
+    if (m) return { clauses: [dateClause(m[1], m[2])] };
+  }
+  return null;
+}
+
 const conditionsByCode = new Map(
-  TLR_GUIDANCE.filter((r) => r.fieldCode).map((r) => [r.fieldCode!, r.conditions.map((c) => parseCondition(r, c)).filter((c): c is SimpleCondition => !!c)])
+  TLR_GUIDANCE.filter((r) => r.fieldCode).map((r) => {
+    const parsed = r.conditions.map((c) => parseCondition(r, c)).filter((c): c is SimpleCondition => !!c);
+    const dated = originatedOnOrAfter(r);
+    return [r.fieldCode!, dated ? [...parsed, dated] : parsed];
+  })
 );
 export const simpleConditionsFor = (fieldCode: string) => conditionsByCode.get(fieldCode) ?? [];
 
-/** Does one stored value meet a clause? Booleans compare as YES/NO. */
-export function clauseMet(c: ConditionClause, value: unknown) {
-  if (value === null || value === undefined || value === "") return false;
-  const v = typeof value === "boolean" ? (value ? "YES" : "NO") : String(value).trim().toUpperCase();
-  return c.values.includes(v);
+/** A stored date as yyyy-mm-dd, or null. */
+export function isoDate(value: unknown): string | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  return null;
 }
 
+/** Does one stored value meet a clause? Booleans compare as YES/NO; dates as yyyy-mm-dd. */
+export function clauseMet(c: ConditionClause, value: unknown) {
+  if (value === null || value === undefined || value === "") return false;
+  if (c.op === "date") {
+    const d = isoDate(value);
+    return !!d && (c.inclusive ? d >= c.date! : d > c.date!);
+  }
+  const v = typeof value === "boolean" ? (value ? "YES" : "NO") : String(value).trim().toUpperCase();
+  return c.op === "not_in" ? !c.values.includes(v) : c.values.includes(v);
+}
+
+const mdy = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
+const describeClause = (x: ConditionClause) =>
+  x.op === "date" ? `${x.label} ${x.inclusive ? "≥" : ">"} ${mdy(x.date!)}` : x.op === "not_in" ? `${x.label} is not NA` : `${x.label} = ${x.values.join("/")}`;
+
 /** A readable form of a condition, for messages and the form. */
-export const describeCondition = (c: SimpleCondition) => c.clauses.map((x) => `${x.label} = ${x.values.join("/")}`).join(" and ");
+export const describeCondition = (c: SimpleCondition) => c.clauses.map(describeClause).join(" and ");
+
+/**
+ * Fields the guidance says to report "within 36 months of (loan) origination": actual jobs and
+ * the 2023 outcome measures. They may stay blank until then.
+ */
+export const THIRTY_SIX_MONTH_FIELDS = new Set(
+  TLR_GUIDANCE.filter((r) => r.fieldCode && r.validations.some((v) => /(?:reported|Report) within 36 months of (?:loan )?origination/i.test(v))).map((r) => r.fieldCode!)
+);
 
 /** What the entry form shows for a field. */
 export function formGuidance(fieldCode: string) {
@@ -209,6 +272,6 @@ export const RULE_COUNTS = {
   fields: TLR_GUIDANCE.length,
   mandatory: TLR_GUIDANCE.filter((r) => r.mandatory).length,
   conditional: TLR_GUIDANCE.filter((r) => r.conditions.length).length,
-  checkedConditions: [...conditionsByCode.values()].filter((c) => c.length).length,
+  checkedConditions: TLR_GUIDANCE.filter((r) => r.conditions.some((c) => parseCondition(r, c))).length,
   picklists: TLR_GUIDANCE.filter((r) => r.optionsCertain).length,
 };

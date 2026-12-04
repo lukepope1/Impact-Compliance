@@ -2,7 +2,7 @@
 /**
  * Generates server/src/lib/tlrGuidance.ts from the CDFI Fund's NMTC TLR guidance.
  *
- *   pdftotext -layout NMTCAllocateeTLRGuidance_May2026_Updated_June2026.pdf guide.txt
+ *   pdftotext -layout -enc UTF-8 NMTCAllocateeTLRGuidance_May2026_Updated_June2026.pdf guide.txt
  *   node server/scripts/generate-tlr-guidance.mjs guide.txt
  *
  * Source: https://www.cdfifund.gov/system/files/2026-06/NMTCAllocateeTLRGuidance_May2026_Updated_June2026.pdf
@@ -30,7 +30,14 @@ if (!guidePath) {
   console.error("usage: node generate-tlr-guidance.mjs <guide.txt>");
   process.exit(1);
 }
-const lines = fs.readFileSync(guidePath, "utf8").split(/\r?\n/);
+// Extract with -enc UTF-8 so comparison symbols survive ("Date Originated ≥ 10/01/2023"; the
+// default encoding drops the ≥). UTF-8 also brings typographic ligatures and curly quotes,
+// which are folded back to plain text here so phrases like "Mandatory field" still match.
+const PLAIN = { "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "‘": "'", "’": "'", "“": '"', "”": '"' };
+const lines = fs
+  .readFileSync(guidePath, "utf8")
+  .replace(/[ﬀ-ﬄ‘’“”]/g, (c) => PLAIN[c])
+  .split(/\r?\n/);
 
 let start = 0;
 let seen = 0;

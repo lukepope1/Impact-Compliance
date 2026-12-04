@@ -1,7 +1,7 @@
 import { prisma } from "./prisma";
 import { EDITABLE_TLR_OBJECTS, PROJECT_NUMBER_FIELD } from "./tlrScope";
 import { crossFieldIssues, multiCdeIssues } from "./tlrMultiCde";
-import { checkValue, clauseMet, describeCondition, guidanceFor, simpleConditionsFor } from "./tlrGuidanceRules";
+import { DATE_ORIGINATED, THIRTY_SIX_MONTH_FIELDS, checkValue, clauseMet, describeCondition, guidanceFor, isoDate, simpleConditionsFor } from "./tlrGuidanceRules";
 
 /**
  * Validation of saved TLR values, run before a workbook is produced.
@@ -49,16 +49,24 @@ export async function loadValues(dealIds: string[], year: number) {
       valueText: true,
       valueNumber: true,
       valueBoolean: true,
+      valueDate: true,
       fieldDefinition: { select: { fieldCode: true } },
     },
   });
   const byDeal = new Map<string, Values>();
   for (const r of rows) {
-    const value = r.valueBoolean ?? (r.valueNumber === null ? null : Number(r.valueNumber)) ?? r.valueText;
+    const value = r.valueBoolean ?? (r.valueNumber === null ? null : Number(r.valueNumber)) ?? r.valueDate ?? r.valueText;
     if (!byDeal.has(r.dealId)) byDeal.set(r.dealId, new Map());
     byDeal.get(r.dealId)!.set(key(r.fieldDefinition.fieldCode, r.qliciId), value);
   }
   return byDeal;
+}
+
+/** yyyy-mm-dd plus whole months. */
+function addMonths(iso: string, months: number) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -210,6 +218,24 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
     const read = (fieldCode: string, object: string, qliciId: string | null) =>
       object === "tlr_note__c" ? (qliciId ? [v.get(key(fieldCode, qliciId))] : notes.map((n) => v.get(key(fieldCode, n.id)))) : [v.get(key(fieldCode, null))];
 
+    // Dates the guidance measures from: each note's Date Originated, and the earliest of them
+    // for the project's "report within 36 months of origination" fields.
+    const originated = notes.map((n) => ({ n, d: isoDate(v.get(key(DATE_ORIGINATED, n.id))) })).filter((x): x is { n: typeof notes[number]; d: string } => !!x.d);
+    const today = new Date().toISOString().slice(0, 10);
+    for (const { n, d } of originated) {
+      if (d > today) issues.push({ level: "error", family: "field_rules", dealId, qliciCode: n.qliciCode, field: "Date Originated", message: `Date Originated (${d}) must be before today (TLR guidance p.51).` });
+    }
+    // Hot Zone "Must be NO or NA if Date Originated is after 12/31/12" (TLR guidance p.119).
+    if (v.get(key("tlr_project.located_in_a_hot_zone", null)) === true && originated.some((x) => x.d > "2012-12-31")) {
+      issues.push({ level: "error", family: "field_rules", dealId, field: "Located in a Hot Zone", message: "Must be NO or NA for a note originated after 12/31/2012 (TLR guidance p.119)." });
+    }
+    const earliest = originated.map((x) => x.d).sort()[0] ?? null;
+    const deadline = earliest ? addMonths(earliest, 36) : null;
+    const thisEnd = `${year}-12-31`;
+    const nextEnd = `${year + 1}-12-31`;
+    const overdue36: string[] = [];
+    const due36: string[] = [];
+
     for (const o of EDITABLE_TLR_OBJECTS) {
       const scopes: (string | null)[] = o.scope === "qlici" ? notes.map((n) => n.id) : [null];
       for (const qliciId of scopes) {
@@ -224,7 +250,15 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
           const rule = guidanceFor(f.fieldCode);
           // The project number has its own check above; the note sheet's Project Number is assigned by AMIS.
           if (rule?.mandatory && f.fieldCode !== PROJECT_NUMBER_FIELD && f.fieldCode !== "tlr_note.project_number") blankMandatory.push(f.amisFieldName);
-          const met = simpleConditionsFor(f.fieldCode).find((c) => c.clauses.every((cl) => read(cl.fieldCode, cl.object, qliciId).some((x) => clauseMet(cl, x))));
+          const conditions = simpleConditionsFor(f.fieldCode);
+          const met = conditions.find((c) => c.clauses.every((cl) => read(cl.fieldCode, cl.object, qliciId).some((x) => clauseMet(cl, x))));
+          // "Report within 36 months of origination": may stay blank until the deadline (TLR pp.92–103).
+          if (THIRTY_SIX_MONTH_FIELDS.has(f.fieldCode)) {
+            const required = guidanceFor(f.fieldCode)?.conditions.length ? !!met : true;
+            if (required && deadline && deadline <= thisEnd) overdue36.push(f.amisFieldName);
+            else if (required && deadline && deadline <= nextEnd) due36.push(f.amisFieldName);
+            continue;
+          }
           if (met) blankConditional.push(`${f.amisFieldName} (because ${describeCondition(met)})`);
         }
         const sheet = o.amisObject.replace(/^tlr_|__c$/g, "");
@@ -249,6 +283,13 @@ export async function validateTlr(dealIds: string[], year: number): Promise<Vali
           });
         }
       }
+    }
+    const list = (xs: string[]) => `${xs.slice(0, 6).join(", ")}${xs.length > 6 ? `, and ${xs.length - 6} more` : ""}`;
+    if (overdue36.length) {
+      issues.push({ level: "error", family: "field_rules", dealId, field: "36-month reporting", message: `Due within 36 months of origination (${earliest}), so by ${deadline}, and still blank: ${list(overdue36)} (TLR guidance pp.92–103).` });
+    }
+    if (due36.length) {
+      issues.push({ level: "warning", family: "field_rules", dealId, field: "36-month reporting", message: `Due by ${deadline}, 36 months after origination (${earliest}); next year's TLR is the last before then: ${list(due36)} (TLR guidance pp.92–103).` });
     }
   }
 
