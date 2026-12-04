@@ -118,6 +118,9 @@ export default function ComplianceAmis({ portal }: { portal: CompliancePortal })
           {data.due.some((d) => d.basis?.includes("template")) && (
             <span className="text-sm muted">Due date from the annual AMIS report obligation, a template to confirm against the Allocation Agreement.</span>
           )}
+          {data.due.length > 0 && !data.due.some((d) => d.basis?.includes("template")) && (
+            <span className="text-sm muted">Final Certification is due within 180 days after fiscal year end (TLR guidance pp.8–9).</span>
+          )}
         </div>
       )}
       <div className="stat-grid">

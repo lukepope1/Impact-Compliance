@@ -71,8 +71,9 @@ export function timingLabel(months: number, offsetDays: number) {
 
 /**
  * Starting templates for the obligations the concept shows. They are added only when a user
- * asks for them, and each says it is a template: the timings are common practice, not read
- * from this CDE's own certification or Allocation Agreement, so someone has to confirm them.
+ * asks for them. Each says where its timing comes from: the annual AMIS report's 180 days is
+ * stated in the CDFI Fund's TLR guidance (May 2026, pp.8–9); the others are common practice,
+ * not read from this CDE's own certification or agreements, and say "template — confirm".
  */
 export const STANDARD_OBLIGATIONS: {
   kind: CdeObligationKind;
@@ -97,7 +98,7 @@ export const STANDARD_OBLIGATIONS: {
     frequencyMonths: 12,
     dueOffsetDays: 180,
     ownerLabel: "Compliance officer",
-    basis: "Allocation Agreement · 180 days after fiscal year end (template — confirm)",
+    basis: "TLR guidance (May 2026) pp.8–9 · Final Certification due within 180 days after fiscal year end",
   },
   {
     kind: "financial_audit",
